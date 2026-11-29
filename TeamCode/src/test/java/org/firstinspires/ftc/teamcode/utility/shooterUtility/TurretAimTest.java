@@ -104,8 +104,9 @@ public class TurretAimTest {
 
     @Test public void shotTimeTableMatchesTheMeasuredRows() {
         ShooterData data = new ShooterData();
+        // Smoothed table (2026-11-29), rows at 18 / 44.6 / 80 in.
         assertEquals(0.50, data.getShotTimeVal(18), 1e-9);
-        assertEquals(0.70, data.getShotTimeVal(50), 1e-9);
+        assertEquals(0.68, data.getShotTimeVal(44.6), 1e-9);
         assertEquals(0.85, data.getShotTimeVal(80), 1e-9);
         assertEquals(0.85, data.getShotTimeVal(200), 1e-6); // held flat past the last row
         assertEquals(data.INVALID, data.getShotTimeVal(0), 1e-9);

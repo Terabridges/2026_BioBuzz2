@@ -447,9 +447,14 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   RPM and hood rows (for example 48.5 in. went from 2270 / 0.810 as measured to 2230 / 0.760, removing a dip where
   the two runs met).
 
-  **In use since 2026-11-29 (user): a teammate's 2026-11-27 retune** (commit `b7def4a`), seven rows at
-  22.6–87.5 in. (e.g. 2030 / 0.490 at 22.6 in.), **with +20 RPM on every RPM row and both RPM end rows**
-  (user, 2026-11-29; e.g. 2050 at 22.6 in., end rows 2090 / 2540). Hood unchanged. So the ten-row
+  **In use since 2026-11-29 (user): a blended table**, ten rows at 12.8, 20, 28, 36, 44, 52, 60, 68, 78,
+  87.5 in. (2070 / 0.400 up to 2530 / 0.820; end rows repeat the first and last rows). It is the average of the
+  older table above (git `4f81b23`) and the teammate's 2026-11-27 retune +20 RPM (below), using only the
+  older table under 22.6 in. (the retune has no rows there) and fading to 50/50 by 30 in. Then smoothed so
+  RPM and hood always rise (checked through FTCLib `InterpLUT`: strictly rising over 12.8–87.5 in.).
+  **Not measured directly**: a middle ground to test. The script that made it is not in the repo.
+  Before it (same day) the table in use was the teammate's 2026-11-27 retune (commit `b7def4a`), seven rows at
+  22.6–87.5 in. (e.g. 2030 / 0.490 at 22.6 in.), with +20 RPM on every RPM row (user). So the ten-row
   description above is the older table (in git before `b7def4a`). It was briefly switched back to the older table the same day, then restored. Compared with
   the older table it asks ~40–110 RPM less from 22–65 in. (most around 42 in.), hood within ±0.04, same at
   87.5 in. (before the +20). It has no rows under 22.6 in., but the 0 in. end row still holds the older
@@ -547,19 +552,28 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   (field frame, confirmed on the robot) and ignores turning (the pivot is only 0.75 in. off center), delay, and
   the turret's slew time. `TurretAim` builds its own `ShooterData` for the flight-time table. Getters:
   `isLeading()`, `getFlightTime()`, `getLeadOffset()`, `getAimX/Y()`. Unit tests in `TurretAimTest`.
-- **Shot-time table** (still in use 2026-11-29, unchanged since `0278a42`; Matt's earlier 2026-11-19 table in
-  `151fc90` on `feature/Shooting` is different and isn't used) (`ShooterData.getShotTimeVal`, measured by the user 2026-11-19 from slow-motion video,
-  ball leaving the flywheel to reaching the Cell opening, shooting with the RPM/hood tables):
+- **Shot-time table** (`ShooterData.getShotTimeVal`). **In use since 2026-11-29 (user): a smoothed 8-row
+  version** of the measured table, same ends but the climb spread out so it always rises (checked through
+  `InterpLUT`; steepest slope 0.0083 s/in. vs 0.0186 before):
+
+  | Distance (in.) | 18 | 26.9 | 35.7 | 44.6 | 53.4 | 62.3 | 71.1 | 80 |
+  |---|---|---|---|---|---|---|---|---|
+  | Flight time (s) | 0.50 | 0.55 | 0.61 | 0.68 | 0.73 | 0.78 | 0.82 | 0.85 |
+
+  The measured table it came from (by the user 2026-11-19 from slow-motion video, ball leaving the flywheel to
+  reaching the Cell opening, shooting with the 11-17 RPM/hood tables; unchanged in git from `0278a42` until
+  2026-11-29; Matt's earlier table in `151fc90` on `feature/Shooting` is different and was never used):
 
   | Distance (in.) | 18 | 27 | 38 | 50 | 66 | 80 |
   |---|---|---|---|---|---|---|
   | Flight time (s) | 0.50 | 0.50 | 0.65 | 0.70 | 0.80 | 0.85 |
 
+  Both were made with older RPM/hood tables than the blended one now in use, so flight times may have shifted.
   End rows at 0 and 1000 in. repeat 0.50 and 0.85; outside 0 < d < 1000 it returns `INVALID` and the lead is
   skipped. These are long, lobbed shots, so the lead is big: at 40 in/s the aim point moves about 26 in.
   Plot: [shooter-shot-time.png](images/shooter-shot-time.png) (see "Graphs" under Shooter; the one-off
-  [shot-time-2026-11-19.png](images/shot-time-2026-11-19.png) is the same data). The steepest part is
-  27 → 38 in. (0.50 → 0.65 s). Values here are as measured; the file may have been hand-edited since.
+  [shot-time-2026-11-19.png](images/shot-time-2026-11-19.png) is the measured data). In the measured table the
+  steepest part was 27 → 38 in. (0.50 → 0.65 s), which the smoothing removed. The file may be hand-edited later.
 - **Shooting zone** (`TurretAim.isInZone()`, from the user, 2026-11-15): a 2 × 5 rectangle of tiles, the two
   rows behind the Cell being aimed at and five columns across starting at the left wall. In the team frame,
   for the red close Cell that's **x ≤ 120 and y ≤ 48** (`zoneWidth`, `zoneDepth`). The far Cell's zone is the
