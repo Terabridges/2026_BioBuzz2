@@ -32,6 +32,7 @@ public class Outtake implements Subsystem {
     private Supplier<Velocity> velocity;
     private TurretAim.Cell targetCell = TurretAim.Cell.CLOSE;
     private boolean trackingEnabled;
+    private boolean zoneRequired = true; // TeleOp; autonomous turns it off (setZoneRequired)
     private boolean flywheelEnabled;
     private boolean automaticRequested;
     private boolean manualRequested;
@@ -54,6 +55,13 @@ public class Outtake implements Subsystem {
         this.pose = pose;
         this.velocity = velocity;
     }
+
+    /**
+     * Whether automatic firing needs the robot inside TurretAim's shooting zone. On by default (TeleOp auto shoot);
+     * autonomous turns it off because each routine already decides where it shoots from.
+     */
+    public void setZoneRequired(boolean required) { zoneRequired = required; }
+    public boolean isZoneRequired() { return zoneRequired; }
 
     public void enableTracking(Alliance alliance) {
         aim.setAlliance(alliance);
@@ -123,7 +131,7 @@ public class Outtake implements Subsystem {
 
     private boolean hasValidAutomaticShot() {
         return trackingEnabled && flywheelEnabled && shooter.getTargetRPM() > 0
-                && aim.isInZone() && aim.getCell() == targetCell;
+                && (!zoneRequired || aim.isInZone()) && aim.getCell() == targetCell;
     }
 
     /** Update shot commands before Intake decides whether to feed this loop. */

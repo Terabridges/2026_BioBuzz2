@@ -574,11 +574,15 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   Plot: [shooter-shot-time.png](images/shooter-shot-time.png) (see "Graphs" under Shooter; the one-off
   [shot-time-2026-11-19.png](images/shot-time-2026-11-19.png) is the measured data). In the measured table the
   steepest part was 27 → 38 in. (0.50 → 0.65 s), which the smoothing removed. The file may be hand-edited later.
-- **Shooting zone** (`TurretAim.isInZone()`, from the user, 2026-11-15): a 2 × 5 rectangle of tiles, the two
-  rows behind the Cell being aimed at and five columns across starting at the left wall. In the team frame,
-  for the red close Cell that's **x ≤ 120 and y ≤ 48** (`zoneWidth`, `zoneDepth`). The far Cell's zone is the
-  same thing from the far wall (y ≥ 96). It checks the robot's center. Blue's zone is moved over one column
-  (x ≥ 24), which is the same as mirroring red across x = 72, and that's how the code does it.
+- **Shooting zone** (`TurretAim.isInZone()`, from the user; **shrunk 2026-11-29**): the first row of tiles plus a
+  third of the second row behind the Cell being aimed at, and tile columns 2–4 counted from the left wall. In
+  the team frame, for the red close Cell that's **24 ≤ x ≤ 96 and y ≤ 32** (`zoneSideMin`, `zoneSideMax`,
+  `zoneDepth`). The far Cell's zone is the same thing from the far wall (y ≥ 112). It checks the robot's
+  center. Blue's is red mirrored across x = 72 (48 ≤ x ≤ 120). (2026-11-15 to 11-29 it was rows 1–2, columns
+  1–5: x ≤ 120, y ≤ 48.) **Only TeleOp auto shoot uses it**: `Outtake.setZoneRequired(false)` is called by
+  `BaseAutoOpMode` (user: autonomous shouldn't need the zone), so `ShootAction` fires wherever the routine
+  stops. The current auto shooting spots happen to be inside it anyway (red preload ~(31.6, 9.2), Two Tip
+  garden shot (48, 119), flower shot (48, 127.9)).
 - Assembly and calibration: [turret-servo-assembly-aligner.md](turret-servo-assembly-aligner.md). That
   OpMode uses the older device names `turretL`, `turretR`, `floodgate`, and `turretAnalog`. Check those
   against the XML before running it.
@@ -683,7 +687,7 @@ call `OuttakeControl.clearOffsets()` (same as B).
   doesn't change aiming (the turret still aims at the Cell on the robot's own half, `TurretAim.getCell()`);
   it only stops auto shoot unless `turretAim.getCell() == targetCell`. Telemetry shows "Target Cell".
 - **Auto shoot (X)** starts firing when all of these are true: the ball count is at least 1, the Cell on the
-  robot's half is the target Cell, the robot is in the zone (`TurretAim.isInZone()`), the flywheel is within `rpmTolerance` (50) of its target, and the turret
+  robot's half is the target Cell, the robot is in the zone (`TurretAim.isInZone()`; TeleOp only), the flywheel is within `rpmTolerance` (50) of its target, and the turret
   is within `turretToleranceDeg` (3°) of its aim. **Once it starts it dumps every ball**: it keeps firing
   until the count reaches 0, the robot leaves the zone, the target Cell is switched away, or auto shoot is
   turned off. RPM and turret aren't

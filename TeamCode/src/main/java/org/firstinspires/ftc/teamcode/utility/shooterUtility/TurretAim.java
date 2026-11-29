@@ -38,13 +38,14 @@ public class TurretAim {
     public static double maxTargetShift = 7.0;
 
     //---------------- Shooting zone (red; blue is mirrored across x = 72) ----------------
-    // Where the robot is allowed to auto-shoot from: the two rows of tiles (24 in. each) behind the Cell it's
-    // aiming at, and five columns of tiles across starting at the left wall (a 2 x 5 rectangle). For the close
-    // Cell that's y from the audience wall to 48; the far Cell's zone is the same thing from the far wall.
-    // Blue's zone is moved over one column (x 24 to 144), which is the same as mirroring it.
-    // Measured with the robot's center
-    public static double zoneWidth = 120; // inches from the left wall (red)
-    public static double zoneDepth = 48;  // inches from the wall behind the Cell
+    // Where TeleOp auto shoot is allowed to fire from (autonomous ignores it): the first row of tiles (24 in.)
+    // plus a third of the second row behind the Cell it's aiming at, and tile columns 2-4 counted from the left
+    // wall (user, 2026-11-29; was rows 1-2, columns 1-5). For the red close Cell that's x 24 to 96 and y from
+    // the audience wall to 32; the far Cell's zone is the same thing from the far wall (y 112 to 144).
+    // Blue's is mirrored across x = 72 (x 48 to 120). Measured with the robot's center
+    public static double zoneSideMin = 24; // inches from the left wall (red): column 2 starts here
+    public static double zoneSideMax = 96; // inches from the left wall (red): column 4 ends here
+    public static double zoneDepth = 32;   // inches from the wall behind the Cell: row 1 + a third of row 2
 
     //---------------- Robot ----------------
     // Where the turret pivot sits relative to the robot's center, in the robot's frame (inches).
@@ -163,7 +164,7 @@ public class TurretAim {
         // Zone: flip the robot's position so one check works for both alliances and both Cells
         double fromSideWall = alliance == Alliance.BLUE ? FIELD_SIZE - x : x;
         double fromBackWall = far ? FIELD_SIZE - y : y;
-        inZone = fromSideWall <= zoneWidth && fromBackWall <= zoneDepth;
+        inZone = fromSideWall >= zoneSideMin && fromSideWall <= zoneSideMax && fromBackWall <= zoneDepth;
     }
 
     // Picks the aim point. Uses the robot center's velocity for the turret: the pivot is only 0.75 in. off
