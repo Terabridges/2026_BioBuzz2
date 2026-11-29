@@ -20,6 +20,7 @@ import org.firstinspires.ftc.teamcode.control.outtake.OuttakeControl;
 import org.firstinspires.ftc.teamcode.control.vision.VisionControl;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Shooter;
+import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
 import org.psilynx.psikit.core.Logger;
 import org.psilynx.psikit.ftc.autolog.PsiKitAutoLog;
@@ -66,6 +67,7 @@ public class MainTeleOp extends OpMode {
     private DriveManager drive;
     private DriveControl driveControl;
     private Control[] mechanismControls;
+    private String[] controlTimeKeys; // Built once so the loop doesn't make new strings
     private OuttakeControl outtakeControl;
     private IntakeControl intakeControl;
 
@@ -101,6 +103,10 @@ public class MainTeleOp extends OpMode {
                 new VisionControl(robot.vision, gamepad1, gamepad2),
                 outtakeControl,
                 intakeControl};
+        controlTimeKeys = new String[mechanismControls.length];
+        for (int k = 0; k < mechanismControls.length; k++) {
+            controlTimeKeys[k] = "LoopTimes (ms)/Control/" + mechanismControls[k].getClass().getSimpleName();
+        }
 
         panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
         joinedTelemetry = new JoinedTelemetry(panelsTelemetry.getWrapper(), telemetry);
@@ -108,7 +114,7 @@ public class MainTeleOp extends OpMode {
     }
 
     @Override public void init_loop() {
-        bulkCachingClear();
+        updateBulkReads();
         switchAlliance.update(gamepad2.start);
         addInitTelemetry();
     }
@@ -140,20 +146,36 @@ public class MainTeleOp extends OpMode {
         long now = System.nanoTime();
         long previousLoopStartNs = lastLoopStartNs;
         lastLoopStartNs = now;
-        bulkCachingClear();
+        updateBulkReads();
 
         switchAlliance.update(gamepad2.start);
         resetClose.update(gamepad2.x);
         resetFar.update(gamepad2.a);
         recalibrateImu.update(gamepad2.y);
 
-        if (isCalibratingImu(now)) drive.drive().robotCentric(0, 0, 0);
-        else driveControl.update();
-        drive.update();
+        // Each block logs its time to PsiKit under "LoopTimes (ms)/..." (no-op without PsiKit)
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/DriveControl")) {
+            if (isCalibratingImu(now)) drive.drive().robotCentric(0, 0, 0);
+            else driveControl.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/DriveUpdate")) {
+            drive.update();
+        }
 
-        for (Control control : mechanismControls) control.update();
-        robot.update();
+        for (int k = 0; k < mechanismControls.length; k++) {
+            try (Logger.TimedBlock t = Logger.timeMs(controlTimeKeys[k])) {
+                mechanismControls[k].update();
+            }
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/RobotUpdate")) {
+            robot.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Telemetry")) {
+            updateTelemetry(now, previousLoopStartNs);
+        }
+    }
 
+    private void updateTelemetry(long now, long previousLoopStartNs) {
         if (!panelsTelemetry.getShouldUpdateLines()) return;
 
         Shooter shooter = robot.outtake.shooter;
@@ -244,9 +266,9 @@ public class MainTeleOp extends OpMode {
         }
     }
 
-    private void bulkCachingClear() {
-        for (LynxModule hub : allHubs) {
-            hub.clearBulkCache();
-        }
+    private void updateBulkReads() {
+        // PsiKit already cleared the cache and read the hubs before loop(), so this just records when.
+        // Without PsiKit it does the clear + read itself.
+        BulkReadClock.update(allHubs);
     }
 }

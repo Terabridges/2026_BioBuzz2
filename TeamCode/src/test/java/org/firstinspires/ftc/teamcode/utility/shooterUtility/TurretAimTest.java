@@ -40,6 +40,7 @@ public class TurretAimTest {
         TurretAim.leadScale = 1.0;
         TurretAim.leadMinSpeed = 2;
         TurretAim.leadIterations = 5;
+        TurretAim.targetShiftEnabled = false;
     }
 
     // Robot straight back from the red close Cell, facing it (heading 90 deg = +y)
@@ -112,7 +113,14 @@ public class TurretAimTest {
 
     //---------------- Dynamic Aperture / Target X Shifting ----------------
 
+    @Test public void targetShiftIsOffByDefault() {
+        TurretAim aiming = new TurretAim(Alliance.RED);
+        aiming.update(12, TurretAim.redCloseCellY - 30, Math.PI / 2.0); // well off to the side
+        assertEquals(TurretAim.redCloseCellX, aiming.getTargetX(), 1e-9);
+    }
+
     @Test public void targetXShiftsToMaximizeCrossSection() {
+        TurretAim.targetShiftEnabled = true;
         TurretAim aiming = new TurretAim(Alliance.RED);
         double heading = Math.PI / 2.0;
 
@@ -121,18 +129,19 @@ public class TurretAimTest {
         double centerTargetX = aiming.getTargetX();
 
         // 2. Left Side Test
-        aiming.update(12, TurretAim.redCloseCellX - 30, heading);
+        aiming.update(12, TurretAim.redCloseCellY - 30, heading);
         double leftTargetX = aiming.getTargetX();
 
         // 3. Right Side Test
-        aiming.update(100, TurretAim.redCloseCellX - 30, heading);
+        aiming.update(100, TurretAim.redCloseCellY - 30, heading);
         double rightTargetX = aiming.getTargetX();
 
         assertTrue("Target plane intersection should shift right when robot is left", leftTargetX > centerTargetX);
-        assertTrue("Target plane intersection should shift right when robot is right", rightTargetX < centerTargetX);
+        assertTrue("Target plane intersection should shift left when robot is right", rightTargetX < centerTargetX);
     }
 
     @Test public void printTargetXGrid() {
+        TurretAim.targetShiftEnabled = true;
         TurretAim aiming = new TurretAim(Alliance.RED);
         double heading = Math.PI / 2.0;
 
@@ -157,6 +166,7 @@ public class TurretAimTest {
 
     @Test
     public void distanceScaledSensitivityShiftsMoreWhenClose() {
+        TurretAim.targetShiftEnabled = true;
         TurretAim aiming = new TurretAim(Alliance.RED);
         double heading = Math.PI / 2.0;
 

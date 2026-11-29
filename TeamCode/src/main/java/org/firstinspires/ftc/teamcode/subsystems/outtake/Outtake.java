@@ -10,6 +10,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.ShooterData;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
+import org.psilynx.psikit.core.Logger;
 
 @Configurable
 public class Outtake implements Subsystem {
@@ -177,9 +178,15 @@ public class Outtake implements Subsystem {
 
     @Override
     public void update(){
-        shooter.update();
-        turret.update();
-        lights.update();
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Shooter")) {
+            shooter.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Turret")) {
+            turret.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Lights")) {
+            lights.update();
+        }
     }
 
     @Override

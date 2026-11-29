@@ -6,6 +6,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.vision.Vision;
+import org.psilynx.psikit.core.Logger;
 
 import java.util.Arrays;
 import java.util.List;
@@ -18,6 +19,7 @@ public class Robot {
     public Outtake outtake;
     public Vision vision;
     private final List<Subsystem> subsystems;
+    private final String[] updateTimeKeys; // Built once so the loop doesn't make new strings
 
     //---------------- Constructors ----------------
     public Robot(HardwareMap hardwareMap, Telemetry telemetry) {
@@ -25,6 +27,10 @@ public class Robot {
         outtake = new Outtake(hardwareMap);
         vision = Vision.getInstance(hardwareMap);
         subsystems = Arrays.asList(intake, outtake, vision);
+        updateTimeKeys = new String[subsystems.size()];
+        for (int k = 0; k < subsystems.size(); k++) {
+            updateTimeKeys[k] = "LoopTimes (ms)/Robot/" + subsystems.get(k).getClass().getSimpleName();
+        }
     }
 
     //---------------- Interface Methods ----------------
@@ -35,10 +41,17 @@ public class Robot {
     }
 
     public void update() {
-        outtake.updateShooting(intake.spinner.getBallCount());
-        intake.updateCommands(outtake.isFiring());
-        for (Subsystem s : subsystems) {
-            s.update();
+        // Times go to PsiKit under "LoopTimes (ms)/Robot/..." (no-op without PsiKit)
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Robot/UpdateShooting")) {
+            outtake.updateShooting(intake.spinner.getBallCount());
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Robot/IntakeCommands")) {
+            intake.updateCommands(outtake.isFiring());
+        }
+        for (int k = 0; k < subsystems.size(); k++) {
+            try (Logger.TimedBlock t = Logger.timeMs(updateTimeKeys[k])) {
+                subsystems.get(k).update();
+            }
         }
     }
 

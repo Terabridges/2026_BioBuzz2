@@ -352,7 +352,11 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   picks one of these, in priority order:
   1. **LT (outtake):** spinner and transfer full power backward, blocker closed. It always works, even when
      full or in the middle of a shot.
-  2. **Firing** (while `OuttakeControl.isFiring()` is true): blocker open, spinner and transfer full power in.
+  2. **Firing** (while `OuttakeControl.isFiring()` is true): blocker open, spinner and transfer in at
+     `Intake.firePower` (Panels, default 0.75 set by the user 2026-11-29, was a fixed 1.0; `Intake` is
+     `@Configurable` since 2026-11-29). At 1.0 a 4-ball
+     dump takes ~200 ms (balls ~50–70 ms apart) while one ball's flywheel dip takes ~30–70 ms to recover, so
+     the dips stack (150–200 RPM). The user is testing lower values to space the balls out.
   3. **RT (intake):** spinner full power. The transfer runs at 100% until sensor 4 trips (a ball is waiting
      at the blocker), then drops to 30%. **At 4 balls the spinner drops to 30% too** (it doesn't stop; the
      user's call, 2026-11-15), so the balls are held without being pushed hard against the blocker.
@@ -366,14 +370,64 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
 ### Shooter (`Shooter`, `@Configurable`)
 
 - **Two flywheel motors on one port** (confirmed by the user): they're wired together to Control Hub port 3,
-  so in code it's one `flywheel` (FORWARD, `RUN_WITHOUT_ENCODER`, float). Both motors still drive the
-  flywheel, so it has the same power as before the config change. Only one encoder can plug into the port,
-  so RPM comes from that motor's encoder. 28 ticks/rev, 1:1 gearing. Both motors must spin the same way
-  when given the same power (set by wiring/mounting, not code), and they share the port's current limit.
+  so in code it's one `flywheel` (REVERSE, `RUN_WITHOUT_ENCODER`, float). Both motors still drive the
+  flywheel, so it has the same power as before the config change. Only one encoder can plug into the port.
+  It's an ELC Encoder V2, 4000 ticks/rev (`TICKS_PER_REV`), 1:1 gearing, with `encoderSign` to flip direction.
+  Both motors must spin the same way when given the same power (set by wiring/mounting, not code), and they
+  share the port's current limit.
   `FlywheelEncoderDiagnostic` and `FlywheelVelocityTest` jog the flywheel at 0.15 power while RB is held.
-- **Velocity control:** FTCLib `PIDFController` on RPM. The gains are `p=0.0014`,
-  `i=0.00008`, `d=0`, `f=0.000213` (dev's Oct 25 tune). Output is clamped to 0–1, so the flywheel never runs in reverse. A target
-  of 0 or less resets the PID and sends 0 power.
+- **RPM is measured from encoder position, not `getVelocity()`.** The hub reports velocity as 16-bit ticks/s
+  (max 32767, about 490 RPM at 4000 ticks/rev), so `getVelocity()` overflows at shooting speed.
+  `updateMeasuredRPM()` takes (change in position) / (time) over a window of at least `minSampleMs` (15 ms; was 25 until
+  2026-11-29, shortened by the user once the read time came from the bulk read),
+  and holds `currentRPM` between windows. The time comes from `utility/BulkReadClock`, because with MANUAL
+  caching the position is from the loop's bulk read, not from when `Shooter` asks. `MainTeleOp` calls
+  `BulkReadClock.update(allHubs)` at the top of each loop. **With PsiKit logging it doesn't touch the hubs:**
+  PsiKit already sets its cycle timestamp, clears the caches, and bulk-reads every hub before `loop()`
+  (`FtcLoggingSession.logOncePerLoop`, `FtcLogTuning.prefetchBulkDataEachLoop`), so `update()` just records
+  `Logger.getTimestamp()`. `MainTeleOp` used to clear the cache again, which forced a second bulk read in
+  user code and gave user code different values than the log. (Expected to save ~5.6 ms/loop, but the
+  2026-11-29 logs showed no measurable drop in `UserCodeMS`; cause unknown. Verified it works: `Shooter/RPM`
+  exactly matches RPM rebuilt from PsiKit's logged position and cycle timestamps.)
+  Without PsiKit, `update()` clears and reads the hubs itself. OpModes that never call it leave the clock
+  at 0 and Shooter times the `getCurrentPosition()` call itself (and restarts the window if the clock
+  source changes). `Shooter`'s constructor resets the clock, since statics survive between OpModes. (An EMA on top of the
+  window, `rpmSmoothing` 0.15, was tried in `ef73ed4` and removed in `2643259`: too much lag.)
+- **Velocity control:** FTCLib `PIDFController` on RPM. The gains are `p=0.0025`, `i=0`, `d=0`,
+  `f=0.000228` (user's tune, 2026-11-29), times battery compensation (12 V / lowest hub voltage). The voltage is cached and re-read
+  every `voltageRefreshMs` (250 ms), and fresh on the first spin-up after `stop()`: `getVoltage()` is a
+  separate hub command per hub, not part of the bulk read. Measured 2026-11-29: with the flywheel on and
+  the robot not driving, `UserCodeMS` went from 17.4 to 11.6 ms after caching. Output is clamped to 0–1, so the
+  flywheel never runs in reverse. **The PID only runs on loops with a new RPM sample**, and the power is
+  held in between. Running it every loop made the D term spike: the error stayed flat for a few loops, then
+  jumped. A target change takes effect at the next sample (up to one window late). A target of 0 or less
+  resets the PID and sends 0 power.
+- **Recovery boost** (`recoveryBoostEnabled`, `recoveryBandRPM` = 60, `recoveryBoostPower` = 0.85): when the
+  RPM is more than the band below target, power is `recoveryBoostPower` (no battery compensation), or the
+  PID output if that's higher (so spin-up from 0 still gets full power). The PID still runs so its state
+  stays current. The boost was 1.0 at first; in the 2026-11-29 13:16 rlog it overshot +75 to +92 RPM after
+  6 of 9 four-ball dumps (peak ~180–280 ms after the first ball left the sensors), which the user saw as
+  the 4th ball sometimes going too far, so the user capped it at 0.85. Why: the 2026-11-29 logs showed real shooting dips of ~150–190 RPM (4-ball dumps
+  ~200–300 ms to get back within 40 RPM; one ball 30–70 ms). With `p=0.0025` the PID only reaches full
+  power ~200 RPM below target and pushes weakly near the target, so the end of the recovery was slow.
+  The boost also applies on spin-up and when the target jumps up (it was full power there anyway past
+  ~200 RPM of error). Possible next steps not done: a power kick when feeding starts, retuning P.
+- `Shooter` logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost` to PsiKit every loop.
+  (`OuttakeControl`'s `Shooter Current RPM` is only logged with telemetry, ~4/s.) PsiKit also logs
+  `HardwareMap/flywheel/currentPos` every loop, so full-rate RPM can be rebuilt from the encoder offline.
+- **Steady-state noise is small** (2026-11-29 logs): ~30 RPM sample to sample, plus a few single-sample
+  spikes per minute. Most big swings in the logged RPM are the target changing with distance (tables).
+  A median-of-3 filter was suggested for the spikes but isn't done.
+- **Loop timing logs:** `MainTeleOp`, `Robot`, `Intake`, `Outtake`, and `Vision` wrap each part of the loop in
+  PsiKit `Logger.timeMs(...)` (no-op without PsiKit), logged under `LoopTimes (ms)/...`: `DriveControl`,
+  `DriveUpdate`, `Control/<class>`, `RobotUpdate`, `Telemetry`, `Robot/UpdateShooting`,
+  `Robot/IntakeCommands`, `Robot/<subsystem>`, `Intake/Ramp|Spinner|Transfer`, `Outtake/Shooter|Turret|Lights`,
+  `Vision/Limelight|HuskyLens`. Added 2026-11-29 because `UserCodeMS` was ~10 ms idle and ~18.5 ms while
+  driving with the flywheel on, and PsiKit only times user code as one block. The telemetry part of
+  `loop()` moved into `updateTelemetry()` so it could be timed.
+- **`distance_1` read blocked (`getState()` true) for the whole of every MainTeleOp log on 2026-11-29**, while
+  sensors 2–4 changed normally. The user is checking the hardware. Anything counting balls with it sees one
+  too many.
 - `isAtRPM(tolerance)`: the flywheel is on and within `tolerance` RPM of its target. `update()` reads the
   speed even while the flywheel is off, so this can't pass on an old reading.
 - `shootRPM` (default 2000, step 100, max 6000) is the "shooting" speed. `toggleShooting()` switches the
@@ -392,6 +446,16 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   2026-11-21). So this doc doesn't copy them; read the file. Since the measurement, hand edits have smoothed the
   RPM and hood rows (for example 48.5 in. went from 2270 / 0.810 as measured to 2230 / 0.760, removing a dip where
   the two runs met).
+
+  **In use since 2026-11-29 (user): a teammate's 2026-11-27 retune** (commit `b7def4a`), seven rows at
+  22.6–87.5 in. (e.g. 2030 / 0.490 at 22.6 in.), **with +20 RPM on every RPM row and both RPM end rows**
+  (user, 2026-11-29; e.g. 2050 at 22.6 in., end rows 2090 / 2540). Hood unchanged. So the ten-row
+  description above is the older table (in git before `b7def4a`). It was briefly switched back to the older table the same day, then restored. Compared with
+  the older table it asks ~40–110 RPM less from 22–65 in. (most around 42 in.), hood within ±0.04, same at
+  87.5 in. (before the +20). It has no rows under 22.6 in., but the 0 in. end row still holds the older
+  table's nearest row (2070, now 2090 / 0.400), so RPM dips slightly going closer. Caveats: it was collected with the `TurretAim` target shift on (now off by default) and the
+  older table with the old 28-tick `getVelocity()` RPM, so the two aren't directly comparable. A fresh table
+  with the current setup (shift off, final `firePower`) was suggested.
 
   **Graphs:** `python TeamCode/doc/tools/plot_shooter_data.py` (from the repo root) redraws
   [shooter-rpm.png](images/shooter-rpm.png), [shooter-hood.png](images/shooter-hood.png), and
@@ -460,6 +524,18 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   2026-11-15; they're still collecting data. The older (56.8, 50.7) / (56.8, 93.3) are commented out in the
   code). All are `@Configurable`. `OuttakeControl` calls `update(pose, velocity)` and `turret.aimAt(...)` every
   loop.
+- **Target shift (teammate, `b7def4a`, 2026-11-27), OFF by default since 2026-11-29** (`targetShiftEnabled`,
+  user wanted to test without it). When on, before the lead it moves the Cell's x by
+  `shiftDepthFactor` (7.5) × (Cell x − turret x) / |Cell y − turret y|, clamped to ±`maxTargetShift` (7 in.):
+  about 7.5 × tan(angle off straight-on), toward the side of the Cell away from the robot (aim at the part
+  of the opening still visible from an angle). Caveats: it overwrites `targetX`, so `getTargetX()` and the
+  table distance (`realDistance`/`distance`) use the shifted point, not the real Cell; the 11-27 tables were
+  collected with it on and the 11-17 tables (in use) without. It depends on position only, not robot
+  heading. `TurretAimTest` turns it on for its shift tests and back off in `@After`.
+- **Unit tests (2026-11-29):** 3 `MechanismLifecycleTest` shooting tests fail, also on `b7def4a`: their fake
+  flywheel reports speed through `getVelocity()`, but `Shooter` measures it from encoder position now.
+  `MechanismLifecycleTest` sets `Shooter.minSampleMs` and `voltageRefreshMs` to 0 (restored in `@After`)
+  because it calls `update()` microseconds apart.
 - **Shooting on the move (lead, added 2026-11-19)** in `TurretAim`. `update(pose, velocity)` (or
   `update(x, y, heading, vx, vy)`) aims at a **virtual target = Cell − robot velocity × flight time**. It repeats
   `leadIterations` (5) times because the flight time comes from `ShooterData.getShotTimeVal(distance)`, which
@@ -471,7 +547,8 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   (field frame, confirmed on the robot) and ignores turning (the pivot is only 0.75 in. off center), delay, and
   the turret's slew time. `TurretAim` builds its own `ShooterData` for the flight-time table. Getters:
   `isLeading()`, `getFlightTime()`, `getLeadOffset()`, `getAimX/Y()`. Unit tests in `TurretAimTest`.
-- **Shot-time table** (`ShooterData.getShotTimeVal`, measured by the user 2026-11-19 from slow-motion video,
+- **Shot-time table** (still in use 2026-11-29, unchanged since `0278a42`; Matt's earlier 2026-11-19 table in
+  `151fc90` on `feature/Shooting` is different and isn't used) (`ShooterData.getShotTimeVal`, measured by the user 2026-11-19 from slow-motion video,
   ball leaving the flywheel to reaching the Cell opening, shooting with the RPM/hood tables):
 
   | Distance (in.) | 18 | 27 | 38 | 50 | 66 | 80 |

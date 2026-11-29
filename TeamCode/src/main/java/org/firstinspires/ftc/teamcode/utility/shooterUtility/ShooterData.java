@@ -10,8 +10,8 @@ public class ShooterData {
     public final double MAX_DISTANCE = 1000; // inches
     public final double INVALID = -2;
 
-    private final double MIN_RPM = 2070;
-    private final double MAX_RPM = 2520;
+    private final double MIN_RPM = 2090; // 2070 + 20 (2026-11-29)
+    private final double MAX_RPM = 2540; // 2520 + 20 (2026-11-29)
     private final double MIN_ANGLE = 0.400;
     private final double MAX_ANGLE = 0.820;
     private final double MIN_SHOT_TIME = 0.50;
@@ -32,16 +32,17 @@ public class ShooterData {
     }
 
     //---------------- Data ----------------
+    // 2026-11-27 retune (b7def4a) with +20 RPM on every row (user, 2026-11-29)
     private void addRPMData() {
         rpmLUT.add(MIN_DISTANCE, MIN_RPM);
-        rpmLUT.add(22.6, 2030);
-        rpmLUT.add(30.0, 2070);
-        rpmLUT.add(37.3, 2080);
-        rpmLUT.add(41.7, 2080);
-        rpmLUT.add(48.5, 2150);
-        rpmLUT.add(51.8, 2150);
-        rpmLUT.add(65.0, 2270);
-        rpmLUT.add(87.5, 2520);
+        rpmLUT.add(22.6, 2050);
+        rpmLUT.add(30.0, 2090);
+        rpmLUT.add(37.3, 2100);
+        rpmLUT.add(41.7, 2100);
+        rpmLUT.add(48.5, 2170);
+        rpmLUT.add(51.8, 2170);
+        rpmLUT.add(65.0, 2290);
+        rpmLUT.add(87.5, 2540);
         rpmLUT.add(MAX_DISTANCE, MAX_RPM);
     }
 

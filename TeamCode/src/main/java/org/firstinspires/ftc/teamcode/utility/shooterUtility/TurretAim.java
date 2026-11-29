@@ -29,6 +29,11 @@ public class TurretAim {
 
     public static double cellSwitchY = 72;    // the hive pivot line
     public static double cellSwitchBand = 6;  // inches past the line before switching Cells
+    // Target shift (added 2026-11-27): when the robot is off to the side of the Cell, move the aim point
+    // sideways (along x, away from the robot) by shiftDepthFactor * lateral / depth inches, at most
+    // maxTargetShift. Off for testing without it (user, 2026-11-29). It also changes the distance the
+    // RPM/hood tables use, so match it to the tables: the 11-17 tables were measured without it.
+    public static boolean targetShiftEnabled = false;
     public static double shiftDepthFactor = 7.5;
     public static double maxTargetShift = 7.0;
 
@@ -124,27 +129,28 @@ public class TurretAim {
             targetX = FIELD_SIZE - targetX;
         }
 
-        double lateralOffset = targetX - turretX;
+        if (targetShiftEnabled) {
+            double lateralOffset = targetX - turretX;
 
-        // Calculate the straight-line depth from the turret to the target plane
-        double depthOffset = Math.abs(targetY - turretY);
+            // Calculate the straight-line depth from the turret to the target plane
+            double depthOffset = Math.abs(targetY - turretY);
 
-        // Safety: prevent division by zero if the robot is sitting exactly on the target line
-        if (depthOffset < 1.0) depthOffset = 1.0;
+            // Safety: prevent division by zero if the robot is sitting exactly on the target line
+            if (depthOffset < 1.0) depthOffset = 1.0;
 
-        // Calculate dynamic sensitivity (inversely proportional to distance)
-        // E.g., if depth is 24 inches, sensitivity is 12/24 = 0.5
-        // E.g., if depth is 96 inches, sensitivity is 12/96 = 0.125
-        double dynamicSensitivity = shiftDepthFactor / depthOffset;
+            // Calculate dynamic sensitivity (inversely proportional to distance)
+            // E.g., with shiftDepthFactor 7.5: depth 24 in. gives 0.31, depth 96 in. gives 0.078
+            double dynamicSensitivity = shiftDepthFactor / depthOffset;
 
-        // Multiply by your new dynamic sensitivity
-        double shiftAmount = lateralOffset * dynamicSensitivity;
+            // Multiply by your new dynamic sensitivity
+            double shiftAmount = lateralOffset * dynamicSensitivity;
 
-        // Clamp the shift so it never aims outside the physical walls
-        shiftAmount = Math.max(-maxTargetShift, Math.min(maxTargetShift, shiftAmount));
+            // Clamp the shift to maxTargetShift inches either way
+            shiftAmount = Math.max(-maxTargetShift, Math.min(maxTargetShift, shiftAmount));
 
-        // Apply the shift to the target
-        targetX += shiftAmount;
+            // Apply the shift to the target
+            targetX += shiftAmount;
+        }
 
         realDistance = Math.hypot(targetX - turretX, targetY - turretY);
         updateLead(vx, vy);
