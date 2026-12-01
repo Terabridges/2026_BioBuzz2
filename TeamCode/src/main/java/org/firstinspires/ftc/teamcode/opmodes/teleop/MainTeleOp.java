@@ -137,10 +137,11 @@ public class MainTeleOp extends OpMode {
     }
 
     @Override public void loop() {
+        bulkCachingClear();
         long now = System.nanoTime();
+
         long previousLoopStartNs = lastLoopStartNs;
         lastLoopStartNs = now;
-        bulkCachingClear();
 
         switchAlliance.update(gamepad2.start);
         resetClose.update(gamepad2.x);
@@ -164,7 +165,8 @@ public class MainTeleOp extends OpMode {
             }
             outtakeControl.addTelemetry(joinedTelemetry);
             Logger.recordOutput("Target RPM", shooter.getTargetRPM());
-            Logger.recordOutput("Current RPM", shooter.getCurrentRPM());
+            Logger.recordOutput("Filtered RPM", shooter.getCurrentRPM());
+            Logger.recordOutput("Measured RPM", shooter.getMeasuredRPM());
             Pose pose = drive.follower().pose();
             joinedTelemetry.addData("Alliance", alliance);
             if (isCalibratingImu(now)) joinedTelemetry.addLine("CALIBRATING IMU: hold still");
@@ -245,8 +247,12 @@ public class MainTeleOp extends OpMode {
     }
 
     private void bulkCachingClear() {
-        for (LynxModule hub : allHubs) {
-            hub.clearBulkCache();
+        if (robot != null) {
+            robot.clearBulkCache();
+        } else if (allHubs != null) {
+            for (LynxModule hub : allHubs) {
+                hub.clearBulkCache();
+            }
         }
     }
 }

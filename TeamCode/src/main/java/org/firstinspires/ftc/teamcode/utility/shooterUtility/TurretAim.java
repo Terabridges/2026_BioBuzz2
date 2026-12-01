@@ -29,8 +29,8 @@ public class TurretAim {
 
     public static double cellSwitchY = 72;    // the hive pivot line
     public static double cellSwitchBand = 6;  // inches past the line before switching Cells
-    public static double shiftDepthFactor = 7.5;
-    public static double maxTargetShift = 7.0;
+    public static double shiftDepthFactor = 2;
+    public static double maxTargetShift = 3.0;
 
     //---------------- Shooting zone (red; blue is mirrored across x = 72) ----------------
     // Where the robot is allowed to auto-shoot from: the two rows of tiles (24 in. each) behind the Cell it's

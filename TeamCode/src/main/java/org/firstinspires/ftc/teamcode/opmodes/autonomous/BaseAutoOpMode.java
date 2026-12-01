@@ -111,6 +111,7 @@ public abstract class BaseAutoOpMode extends OpMode {
             if (routine != null && routine.isFinished()) {
                 stop();
             } else if (robot != null) {
+                robot.clearBulkCache();
                 robot.update();
             }
             showTelemetry();

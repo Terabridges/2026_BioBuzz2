@@ -45,6 +45,12 @@ public class ShooterData {
         rpmLUT.add(MAX_DISTANCE, MAX_RPM);
     }
 
+    private void addFilteredRPMData() {
+        rpmLUT.add(MIN_DISTANCE, MIN_RPM);
+
+        rpmLUT.add(MAX_DISTANCE, MAX_RPM);
+    }
+
     private void addAngleData() {
         angleLUT.add(MIN_DISTANCE, MIN_ANGLE);
         angleLUT.add(22.6, 0.490);
@@ -55,6 +61,11 @@ public class ShooterData {
         angleLUT.add(51.8, 0.780);
         angleLUT.add(65.0, 0.800);
         angleLUT.add(87.5, 0.820);
+        angleLUT.add(MAX_DISTANCE, MAX_ANGLE);
+    }
+
+    private void addFilteredAngleData() {
+        angleLUT.add(MIN_DISTANCE, MIN_ANGLE);
         angleLUT.add(MAX_DISTANCE, MAX_ANGLE);
     }
 

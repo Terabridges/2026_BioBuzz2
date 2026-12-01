@@ -57,6 +57,9 @@ public class shooterTunerPIDF extends OpMode {
 
     @Override
     public void loop() {
+        if (robot != null) {
+            robot.clearBulkCache();
+        }
         gamepadUpdate();
         if (!previousGamepad1.a && currentGamepad1.a){
             robot.outtake.shooter.toggleUseFlywheel();

@@ -151,6 +151,9 @@ public class TestShot extends OpMode {
     //---------------- loop ----------------
     @Override
     public void loop() {
+        if (robot != null) {
+            robot.clearBulkCache();
+        }
         updateButtons();
         driveControl.update();
 

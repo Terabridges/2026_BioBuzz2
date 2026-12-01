@@ -4,6 +4,7 @@ import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.pedropathing.math.Pose;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -21,6 +22,8 @@ import org.firstinspires.ftc.teamcode.subsystems.outtake.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Turret;
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
+import org.psilynx.psikit.core.Logger;
+import org.psilynx.psikit.ftc.autolog.PsiKitAutoLog;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -55,6 +58,7 @@ import java.util.Locale;
  * <p>Gamepad 2: LB deletes the last saved row (on its own controller so it can't be hit by accident).
  */
 @Configurable
+@PsiKitAutoLog(rlogPort = 5802)
 @TeleOp(name = "Shot Data Collector", group = "Test")
 public class ShotDataCollector extends OpMode {
 
@@ -85,6 +89,7 @@ public class ShotDataCollector extends OpMode {
     private TurretAim turretAim;
     private JoinedTelemetry joinedTelemetry;   // Panels + Driver Station
     private Telemetry panelsTelemetry;         // Panels only
+    private List<LynxModule> allHubs;
 
     //---------------- Software ----------------
     private Alliance alliance = Alliance.RED;
@@ -122,6 +127,10 @@ public class ShotDataCollector extends OpMode {
     //---------------- init ----------------
     @Override
     public void init() {
+        allHubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : allHubs) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+        }
         followerManager = FollowerManager.forTeleOp(hardwareMap);
         robot = new Robot(hardwareMap, telemetry);
         shooter = robot.outtake.shooter;
@@ -138,6 +147,14 @@ public class ShotDataCollector extends OpMode {
 
     @Override
     public void init_loop() {
+        if (robot != null) {
+            robot.clearBulkCache();
+        } else if (allHubs != null) {
+            for (LynxModule hub : allHubs) {
+                hub.clearBulkCache();
+            }
+        }
+
         if (gamepad1.x) alliance = Alliance.BLUE;
         if (gamepad1.b) alliance = Alliance.RED;
         followerManager.update();
@@ -183,6 +200,13 @@ public class ShotDataCollector extends OpMode {
     //---------------- loop ----------------
     @Override
     public void loop() {
+        if (robot != null) {
+            robot.clearBulkCache();
+        } else if (allHubs != null) {
+            for (LynxModule hub : allHubs) {
+                hub.clearBulkCache();
+            }
+        }
         updateButtons();
         driveControl.update();
 
@@ -338,6 +362,9 @@ public class ShotDataCollector extends OpMode {
     }
 
     private void addTelemetry(Pose pose, Telemetry t) {
+        Logger.recordOutput("Target RPM", shooter.getTargetRPM());
+        Logger.recordOutput("Filtered RPM", shooter.getCurrentRPM());
+        Logger.recordOutput("Measured RPM", shooter.getMeasuredRPM());
         t.addData("Alliance (B to switch)", alliance);
         t.addData("Distance (in)", "%.1f  (%s)", distance,
                 manualDistance > 0 ? "manual" : "odometry, " + turretAim.getCell() + " Cell");
