@@ -61,11 +61,18 @@ public class Shooter implements Subsystem {
     // Recovery boost: when a ball pulls the RPM more than recoveryBandRPM below target, use full power
     // instead of the PID. P alone pushes weakly once the error gets small, so the last part of the
     // recovery was slow (dips of ~150-190 RPM took 200-300 ms in the 2026-11-29 logs).
-    public static boolean recoveryBoostEnabled = true;
+    public static boolean recoveryBoostEnabled = false; // Off since 2026-12-01 (user)
     public static double recoveryBandRPM = 60;
-    // Full power overshot ~75-90 RPM after 4-ball dumps (2026-11-29), which can send the last ball long
-    public static double recoveryBoostPower = 0.85;
+    // Full power overshot ~75-90 RPM after 4-ball dumps (2026-11-29), which can send the last ball long.
+    // 0.85 after that, then 0.75, 0.8 since 2026-12-01.
+    public static double recoveryBoostPower = 0.8;
     private boolean recoveryBoostActive = false;
+    // Near-target cap: within nearTargetBandRPM of the target (either side), power can't go above
+    // nearTargetMaxPower. Applied last, so it also limits the recovery boost inside the band.
+    public static boolean nearTargetCapEnabled = true;
+    public static double nearTargetBandRPM = 150;
+    public static double nearTargetMaxPower = 0.8;
+    private boolean nearTargetCapActive = false;
     private final ElapsedTime shotSettleTimer = new ElapsedTime();
     private boolean insideShotSpeedWindow;
     private boolean useFlywheelPID = true;
@@ -219,6 +226,9 @@ public class Shooter implements Subsystem {
         flywheelPow = recoveryBoostActive
                 ? Math.max(pidPower, Math.min(recoveryBoostPower, flywheelMaxPower))
                 : pidPower;
+
+        nearTargetCapActive = nearTargetCapEnabled && Math.abs(targetRPM - currentRPM) <= nearTargetBandRPM;
+        if (nearTargetCapActive) flywheelPow = Math.min(flywheelPow, nearTargetMaxPower);
         return flywheelPow;
     }
 
@@ -310,6 +320,7 @@ public class Shooter implements Subsystem {
         hasLastReading = false;
         cachedBatteryVoltage = Double.NaN; // Read fresh on the next spin-up
         recoveryBoostActive = false;
+        nearTargetCapActive = false;
         hoodChanged = false;
         insideShotSpeedWindow = false;
         flywheelPID.reset();
@@ -331,6 +342,7 @@ public class Shooter implements Subsystem {
                 flywheelPID.reset();
                 flywheelPow = 0;
                 recoveryBoostActive = false;
+                nearTargetCapActive = false;
                 updateMeasuredRPM();
             } else {
                 setFlywheelRPM(newRPM);
@@ -343,6 +355,7 @@ public class Shooter implements Subsystem {
         Logger.recordOutput("Shooter/RPM", currentRPM);
         Logger.recordOutput("Shooter/Power", flywheelPow);
         Logger.recordOutput("Shooter/RecoveryBoost", recoveryBoostActive);
+        Logger.recordOutput("Shooter/NearTargetCap", nearTargetCapActive);
 
         if (hoodChanged){
             setHood(hoodPos);

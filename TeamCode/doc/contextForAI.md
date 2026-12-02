@@ -277,10 +277,15 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
     when the sticks are released.
 - **`DriveControl`** runs the sticks through `Rates` (Betaflight-style expo curve; center rate 0.7, expo 0.4,
   turn center 0.375, deadzone 0.01). Left stick moves, right stick X turns, and **slow mode (×0.5) is on while
-  LB is held**. There's no field-centric button for now. `toggleFieldCentric()` and `toggleSlowMode()` still
+  LB is held**; it only slows driving, turning keeps its speed (`slowTurnScale` = 1.0; user, 2026-12-01). **Turning is scaled to a max of 0.8** at full stick (`maxTurn`, scaled not clipped; user, 2026-12-01). There's no field-centric button for now. `toggleFieldCentric()` and `toggleSlowMode()` still
   exist for the test OpModes that override `updateButtons()` with their own buttons.
+- **Blue flips field-centric 180°** (user, 2026-12-01): the blue driver stands rotated 180° from the red
+  driver (red faces forward from the left side of the field as drawn), so on blue `DriveControl` negates
+  field-centric forward and right (turn unchanged). `setFieldCentricFlipped(bool)`; MainTeleOp sets it at
+  Start and when gamepad 2 Start switches the alliance. Robot-centric is unaffected. Test Shot and the Shot
+  Data Collector don't flip it.
 - `MainTeleOp` uses the `PEDRO` backend (aiming needs the pose), **rates off** (`USE_RATES = false`: linear sticks with
-  the same deadzone and max output), robot-centric, and resumes the
+  the same deadzone and max output), **field-centric** (`START_FIELD_CENTRIC = true`), and resumes the
   autonomous pose. Without one, it sets the corner start pose **(8.58, 9.19) heading 90°** at Start:
   `AUDIENCE_LEFT_CORNER_START` plus `RobotGeometry.wall` (1 in.) on both axes, the same as a red close reset.
   Test Shot and the Shot Data Collector still use the corner without the gap, (7.58, 8.19). `DriveManager.follower()` gives the Pedro follower for reading and resetting the pose (PEDRO
@@ -324,7 +329,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
 - **Ramp** (two servos, left reversed, right = left + 0.024): down 0.475 and up 0.695 (user, 2026-11-21, from Ramp Test). The 0.475–0.7 clamp is on the left servo's position; the right follows at left + 0.024, so it reaches 0.719 at up. (Before 2026-11-21 the clamp lowered the left's max to 0.676 to keep the right under 0.7, so up never got past 0.676.)
   `init()` puts it **up**. A toggles it.
 - **Transfer** (`transfer` motor, forward, no encoder, float; default power 1.0) moves Pollen to the
-  shooter. **Blocker** servo: closed 0.505 and open 0.63 (clamped 0.5–0.65; user, 2026-11-21, from Blocker Test). `init()` closes it.
+  shooter. **Blocker** servo: closed 0.495 and open 0.63 (clamped 0.49–0.65; closed changed 2026-12-01 by user). `init()` closes it.
   The blocker holds Pollen back from the flywheel.
 - `Intake.intakeIn(pow)` / `intakeOut(pow)` run the spinner and transfer together.
 - **Beam sensors and ball count** (`Spinner.java` and `utility/intakeUtility/RealTimeBallFilter.java` copied
@@ -358,7 +363,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
      dump takes ~200 ms (balls ~50–70 ms apart) while one ball's flywheel dip takes ~30–70 ms to recover, so
      the dips stack (150–200 RPM). The user is testing lower values to space the balls out.
   3. **RT (intake):** spinner full power. The transfer runs at 100% until sensor 4 trips (a ball is waiting
-     at the blocker), then drops to 30%. **At 4 balls the spinner drops to 30% too** (it doesn't stop; the
+     at the blocker), then drops to 12% (20% once full). **At 4 balls the spinner drops to 30% too** (it doesn't stop; the
      user's call, 2026-11-15), so the balls are held without being pushed hard against the blocker.
   4. Otherwise stopped, blocker closed.
 
@@ -402,17 +407,23 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   held in between. Running it every loop made the D term spike: the error stayed flat for a few loops, then
   jumped. A target change takes effect at the next sample (up to one window late). A target of 0 or less
   resets the PID and sends 0 power.
-- **Recovery boost** (`recoveryBoostEnabled`, `recoveryBandRPM` = 60, `recoveryBoostPower` = 0.85): when the
+- **Recovery boost** (**turned off by the user 2026-12-01**: `recoveryBoostEnabled` = false; `recoveryBandRPM` = 60, `recoveryBoostPower` = 0.8): when the
   RPM is more than the band below target, power is `recoveryBoostPower` (no battery compensation), or the
   PID output if that's higher (so spin-up from 0 still gets full power). The PID still runs so its state
   stays current. The boost was 1.0 at first; in the 2026-11-29 13:16 rlog it overshot +75 to +92 RPM after
   6 of 9 four-ball dumps (peak ~180–280 ms after the first ball left the sensors), which the user saw as
-  the 4th ball sometimes going too far, so the user capped it at 0.85. Why: the 2026-11-29 logs showed real shooting dips of ~150–190 RPM (4-ball dumps
+  the 4th ball sometimes going too far, so the user capped it at 0.85; on 2026-12-01 it went to 0.75 and then 0.8. The boost never lowers power below the PID: at ~2090 RPM the PID itself asks for more than 0.8 once the dip is past ~130 RPM. Why: the 2026-11-29 logs showed real shooting dips of ~150–190 RPM (4-ball dumps
   ~200–300 ms to get back within 40 RPM; one ball 30–70 ms). With `p=0.0025` the PID only reaches full
   power ~200 RPM below target and pushes weakly near the target, so the end of the recovery was slow.
   The boost also applies on spin-up and when the target jumps up (it was full power there anyway past
   ~200 RPM of error). Possible next steps not done: a power kick when feeding starts, retuning P.
-- `Shooter` logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost` to PsiKit every loop.
+- **Near-target cap** (`nearTargetCapEnabled`, `nearTargetBandRPM` = 150, `nearTargetMaxPower` = 0.8; user,
+  2026-12-01, band was 200 at first): when the RPM is within 150 of the target (above or below), power can't
+  go above 0.8. It's applied last, so it limits the PID (and the boost, if that's turned back on). With
+  the boost off, at ~2090 RPM the PID only asks for more than 0.8 on dips of ~130–150 RPM and the last
+  ~130–150 RPM of spin-up, so the cap only trims those; past 150 RPM the PID applies uncapped (~0.95 at 190).
+  Unit test: `flywheelPowerIsCappedNearTarget` (turns the boost on at 1.0 so the cap is what limits).
+- `Shooter` logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost`, `Shooter/NearTargetCap` to PsiKit every loop.
   (`OuttakeControl`'s `Shooter Current RPM` is only logged with telemetry, ~4/s.) PsiKit also logs
   `HardwareMap/flywheel/currentPos` every loop, so full-rate RPM can be rebuilt from the encoder offline.
 - **Steady-state noise is small** (2026-11-29 logs): ~30 RPM sample to sample, plus a few single-sample
@@ -447,18 +458,18 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   RPM and hood rows (for example 48.5 in. went from 2270 / 0.810 as measured to 2230 / 0.760, removing a dip where
   the two runs met).
 
-  **In use since 2026-11-29 (user): a blended table**, ten rows at 12.8, 20, 28, 36, 44, 52, 60, 68, 78,
-  87.5 in. (2070 / 0.400 up to 2530 / 0.820; end rows repeat the first and last rows). It is the average of the
-  older table above (git `4f81b23`) and the teammate's 2026-11-27 retune +20 RPM (below), using only the
-  older table under 22.6 in. (the retune has no rows there) and fading to 50/50 by 30 in. Then smoothed so
-  RPM and hood always rise (checked through FTCLib `InterpLUT`: strictly rising over 12.8–87.5 in.).
-  **Not measured directly**: a middle ground to test. The script that made it is not in the repo.
-  Before it (same day) the table in use was the teammate's 2026-11-27 retune (commit `b7def4a`), seven rows at
-  22.6–87.5 in. (e.g. 2030 / 0.490 at 22.6 in.), with +20 RPM on every RPM row (user). So the ten-row
-  description above is the older table (in git before `b7def4a`). It was briefly switched back to the older table the same day, then restored. Compared with
-  the older table it asks ~40–110 RPM less from 22–65 in. (most around 42 in.), hood within ±0.04, same at
-  87.5 in. (before the +20). It has no rows under 22.6 in., but the 0 in. end row still holds the older
-  table's nearest row (2070, now 2090 / 0.400), so RPM dips slightly going closer. Caveats: it was collected with the `TurretAim` target shift on (now off by default) and the
+  **In use since 2026-12-01 (user): the teammate's 2026-11-27 retune as measured** (commit `b7def4a`, no +20
+  RPM, no blending), seven rows at 22.6–87.5 in. (2030 / 0.490 at 22.6 in. up to 2520 / 0.820; end rows
+  2070 / 0.400 and 2520 / 0.820). The user had replaced it on 2026-11-29: first with +20 RPM on every row
+  (`7dd230a`), then with a blended, smoothed ten-row table (`df74f60`: the average of the older table, git
+  `4f81b23`, and the retune +20, rising 2070 / 0.400 to 2530 / 0.820 over 12.8–87.5 in.; not measured
+  directly). The user went back to the unedited retune on 2026-12-01, then hand-lowered two RPM rows the
+  same day (22.6 in. 2030 → 2010, 30.0 in. 2070 → 2010, 37.3 in. 2080 → 2065; marked in the code). The flight-time table kept its
+  2026-11-29 smoothing.
+  About the retune: the ten-row description above is the older table (in git before `b7def4a`). Compared with
+  the older table the retune asks ~40–110 RPM less from 22–65 in. (most around 42 in.), hood within ±0.04, same at
+  87.5 in. It has no rows under 22.6 in., but the 0 in. end row still holds the older
+  table's nearest row for the hood (0.400). The RPM end row (`MIN_RPM`) was 2070 from the old table too, which made RPM rise going closer than 22.6 in.; on 2026-12-01 the user set it to 1990 (20 below the 22.6 in. row), so RPM now eases down under 22.6 in. Caveats: it was collected with the `TurretAim` target shift on (now off by default) and the
   older table with the old 28-tick `getVelocity()` RPM, so the two aren't directly comparable. A fresh table
   with the current setup (shift off, final `firePower`) was suggested.
 
@@ -496,7 +507,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
 - **Gearing:** servo 0–1 is one full servo turn (360°), which is **480° of turret** through 3:4 gears.
 - **Wrap danger:** the servo takes the shortest way to a new position. If the command gets 0.5 or more
   ahead of the real servo, it spins the wrong way across 0/1. So **every move is rate-limited**: `update()`
-  steps `turretCurrentPos` toward the target at `turretVel` servo units/s (default 0.5, manual 0.3).
+  steps `turretCurrentPos` toward the target at `turretVel` servo units/s (default 0.8, raised from 0.5 to 0.65 then 0.8 on 2026-12-01; manual 0.3).
   `init()` is the one direct write, to 0.5, because the real position at startup is unknown.
 - API: `moveTurret(pos[, vel])`, `setTurretVel(vel)` (where 0 stops), `turnTurretLeft/Right()`,
   `stopTurret()`, `aimAt(angleRad)`, `getTurretPos()`, `getTurretTargetPos()`, `isTurretAtTarget()`,
@@ -517,7 +528,19 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
 - **Range: the full 0–1 servo range is used on purpose** (confirmed by the user). That's about 480° of
   turret, so it covers more than a full circle. For some headings there are two servo positions that point
   the same way; aiming code should pick the one closer to the current position.
-- TODO in the code: measure the real top speed (the user will). Until then `turretDefaultVel` 0.5 is a guess.
+- **Turret logging (added 2026-12-01, to check 0.8):** `Turret.logPsiKitData()` logs `Turret/TargetPos`,
+  `Turret/CommandPos` (servo units), `Turret/CommandLagDeg` ((target − command) × 480, what
+  `isTurretNearTarget` checks), `Turret/EncoderVolts` and `Turret/EncoderServoDeg` (left servo shaft, 0–360 per
+  servo turn; offset and direction not calibrated, so compare motion, not value). `Outtake.logPsiKitData()`
+  logs `Outtake/AutoFiring`, `Outtake/ManualFiring`, `Outtake/TurretNearTarget`, then the turret. MainTeleOp
+  calls `robot.outtake.logPsiKitData()` every loop after `robot.update()` (timed as `LoopTimes (ms)/OuttakeLog`).
+  The analog read comes from the bulk read. This is the first time the turret encoder is read in a match OpMode.
+  **In the 2026-12-01 rlogs `turret_left_analog` read a flat 0.000–0.001 V the whole time** (turret swinging,
+  so it isn't connected where the config says: Expansion Hub analog 0). The user thinks the feedback wire may be
+  on the right servo only; either servo works since both turn the same gear. Both turret servos plug into the
+  Control Hub, so the wire may be on the Control Hub's analog port. Use Turret Encoder Finder to find it, then fix
+  `ivy_config.xml`.
+- TODO in the code: measure the real top speed (the user will). Until then `turretDefaultVel` 0.8 is a guess. Above the servos' real top speed, the commanded position runs ahead of the real turret and auto shoot (which checks the commanded position) could fire early.
 - **`utility/shooterUtility/TurretAim`** (pure math, no hardware): `update(pose)` once per
   loop, then `getTurretAngle()` (radians from the robot's front, counterclockwise positive, (-π, π]),
   `getDistance()` (turret pivot → Cell, inches, the `ShooterData` input), and `getCell()`. It picks the close
@@ -568,7 +591,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   |---|---|---|---|---|---|---|
   | Flight time (s) | 0.50 | 0.50 | 0.65 | 0.70 | 0.80 | 0.85 |
 
-  Both were made with older RPM/hood tables than the blended one now in use, so flight times may have shifted.
+  Both were made with the older 11-17 RPM/hood tables, not the teammate's 11-27 retune now in use, so flight times may have shifted.
   End rows at 0 and 1000 in. repeat 0.50 and 0.85; outside 0 < d < 1000 it returns `INVALID` and the lead is
   skipped. These are long, lobbed shots, so the lead is big: at 40 in/s the aim point moves about 26 in.
   Plot: [shooter-shot-time.png](images/shooter-shot-time.png) (see "Graphs" under Shooter; the one-off
@@ -731,6 +754,7 @@ call `OuttakeControl.clearOffsets()` (same as B).
 | ShooterTunerPIDF | Tune flywheel PIDF live with Panels |
 | Flywheel Raw Encoder Test / Flywheel Encoder Diagnostic | Check flywheel encoder and velocity |
 | TurretServoAssemblyAligner / TurretServoVerifier | Mesh the paired turret servos and find `rightOffset` |
+| Turret Encoder Finder | Find which analog port the turret servo's feedback wire is on: reads all 4 analog ports on every hub from the bulk read (config not needed), shows now/min/max and flags a port that swings > 0.3 V. A sweeps the turret (`sweepMin`/`sweepMax` 0.35–0.65), left stick X moves it by hand, B goes to 0.5, Y resets min/max |
 | ServoLimitFinder / SETSERVO | Find servo limits and set default positions |
 | Vision Snapshot Collector | Collect Limelight training images |
 | Shot Data Collector | Fill `ShooterData`: tune RPM/hood per distance, fire single shots, save rows (telemetry paste lines + `/sdcard/FIRST/shotData/shotData_<time>.csv`) |

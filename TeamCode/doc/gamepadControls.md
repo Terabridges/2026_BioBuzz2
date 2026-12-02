@@ -9,7 +9,7 @@
 * Left:
 * Up:
 * Right:
-* LBump: While held, slow mode on
+* LBump: While held, slow mode on (half driving speed; turning stays the same)
 * RBump:
 * LStickButton:
 * RStickButton:
@@ -18,7 +18,7 @@
 
 # 0 - 1 Values
 * LTrigger: Intake out
-* RTrigger: Intake in (intake + transfer 100% until senses first ball, then transfer drops to 30%. At 4 balls the intake drops to 30% too)
+* RTrigger: Intake in (intake + transfer 100% until senses first ball, then transfer drops to 12% (20% once full). At 4 balls the intake drops to 30% too)
 
 # -1 - 1 Values
 * LStickX: Movement

@@ -181,7 +181,10 @@ public class Outtake implements Subsystem {
 
     @Override
     public void logPsiKitData() {
-
+        Logger.recordOutput("Outtake/AutoFiring", automaticFiring);
+        Logger.recordOutput("Outtake/ManualFiring", manualFiring);
+        Logger.recordOutput("Outtake/TurretNearTarget", turret.isTurretNearTarget(turretToleranceDeg));
+        turret.logPsiKitData();
     }
 
     @Override

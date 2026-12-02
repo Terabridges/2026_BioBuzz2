@@ -10,9 +10,8 @@ public class ShooterData {
     public final double MAX_DISTANCE = 1000; // inches
     public final double INVALID = -2;
 
-    // End rows repeat the first and last rows, so outside 12.8–87.5 in. the tables hold flat
-    private final double MIN_RPM = 2070;
-    private final double MAX_RPM = 2530;
+    private final double MIN_RPM = 1990; // 0 in. end row: 20 below the 22.6 in. row (user, 2026-12-01; was 2070 from the old table)
+    private final double MAX_RPM = 2520;
     private final double MIN_ANGLE = 0.400;
     private final double MAX_ANGLE = 0.820;
     private final double MIN_SHOT_TIME = 0.50;
@@ -33,35 +32,30 @@ public class ShooterData {
     }
 
     //---------------- Data ----------------
-    // Blended table (2026-11-29): the average of the 2026-11-17/21 table (git 4f81b23) and the 2026-11-27
-    // retune +20 RPM (b7def4a), smoothed so RPM and hood always rise with distance. Below 22.6 in. only the
-    // older table had rows, so it's used there. Not measured directly: a middle ground to test.
+    // RPM and hood: the teammate's 2026-11-27 retune (git b7def4a) as measured, no +20 RPM, no blending.
+    // Back in use 2026-12-01 (user).
     private void addRPMData() {
         rpmLUT.add(MIN_DISTANCE, MIN_RPM);
-        rpmLUT.add(12.8, 2070);
-        rpmLUT.add(20.0, 2085);
-        rpmLUT.add(28.0, 2105);
-        rpmLUT.add(36.0, 2130);
-        rpmLUT.add(44.0, 2170);
-        rpmLUT.add(52.0, 2210);
-        rpmLUT.add(60.0, 2265);
-        rpmLUT.add(68.0, 2350);
-        rpmLUT.add(78.0, 2465);
-        rpmLUT.add(87.5, 2530);
+        rpmLUT.add(22.6, 2010); // 2030 measured, set to match 30.0 in. (user, 2026-12-01)
+        rpmLUT.add(30.0, 2010); // 2070 measured, -60 (user, 2026-12-01)
+        rpmLUT.add(37.3, 2065); // 2080 measured, -15 (user, 2026-12-01)
+        rpmLUT.add(41.7, 2080);
+        rpmLUT.add(48.5, 2150);
+        rpmLUT.add(51.8, 2150);
+        rpmLUT.add(65.0, 2270);
+        rpmLUT.add(87.5, 2520);
         rpmLUT.add(MAX_DISTANCE, MAX_RPM);
     }
 
     private void addAngleData() {
         angleLUT.add(MIN_DISTANCE, MIN_ANGLE);
-        angleLUT.add(12.8, 0.400);
-        angleLUT.add(20.0, 0.468);
-        angleLUT.add(28.0, 0.571);
-        angleLUT.add(36.0, 0.673);
-        angleLUT.add(44.0, 0.740);
-        angleLUT.add(52.0, 0.769);
-        angleLUT.add(60.0, 0.782);
-        angleLUT.add(68.0, 0.801);
-        angleLUT.add(78.0, 0.815);
+        angleLUT.add(22.6, 0.490);
+        angleLUT.add(30.0, 0.610);
+        angleLUT.add(37.3, 0.680);
+        angleLUT.add(41.7, 0.710);
+        angleLUT.add(48.5, 0.780);
+        angleLUT.add(51.8, 0.780);
+        angleLUT.add(65.0, 0.800);
         angleLUT.add(87.5, 0.820);
         angleLUT.add(MAX_DISTANCE, MAX_ANGLE);
     }

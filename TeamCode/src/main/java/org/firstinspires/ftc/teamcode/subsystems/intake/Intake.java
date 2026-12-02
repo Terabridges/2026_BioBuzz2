@@ -78,7 +78,7 @@ public class Intake implements Subsystem {
             } else {
                 mode = Mode.INTAKING;
                 spinner.setSpinnerSpinIn();
-                if (spinner.getBallCount() >= 1) transfer.setTransferIn(0.2);
+                if (spinner.getBallCount() >= 1) transfer.setTransferIn(0.12);
                 else transfer.setTransferIn();
             }
         } else if (requestedMode == Mode.STOPPED || mode == Mode.FIRING) {

@@ -32,7 +32,7 @@ import java.util.List;
  * The match TeleOp. The buttons live in the Control classes (see doc/gamepadControls.md):
  * <pre>
  * Gamepad 1
- *   sticks    drive (robot-centric)                  DriveControl
+ *   sticks    drive (field-centric, flipped 180 on blue)   DriveControl
  *   LB        slow mode while held                   DriveControl
  *   RT / LT   intake in / out                        IntakeControl
  *   A         toggle ramp                            IntakeControl
@@ -135,6 +135,7 @@ public class MainTeleOp extends OpMode {
 
         if (!drive.resumedFromAuto()) setPose(startX, startY, startHeadingDeg);
         driveControl = new DriveControl(drive.drive(), gamepad1, USE_RATES, START_FIELD_CENTRIC);
+        driveControl.setFieldCentricFlipped(alliance == Alliance.BLUE);
         previousPanelsIntervalMs = panelsTelemetry.getUpdateInterval();
         panelsTelemetry.setUpdateInterval(50);
         panelsText.clear();
@@ -169,6 +170,9 @@ public class MainTeleOp extends OpMode {
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/RobotUpdate")) {
             robot.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/OuttakeLog")) {
+            robot.outtake.logPsiKitData(); // Turret commanded vs encoder, firing flags
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Telemetry")) {
             updateTelemetry(now, previousLoopStartNs);
@@ -238,6 +242,7 @@ public class MainTeleOp extends OpMode {
     private void switchAlliance() {
         alliance = alliance == Alliance.RED ? Alliance.BLUE : Alliance.RED;
         outtakeControl.setAlliance(alliance);
+        if (driveControl != null) driveControl.setFieldCentricFlipped(alliance == Alliance.BLUE); // null before Start
     }
 
     private void resetToCorner(boolean far) {

@@ -187,6 +187,27 @@ public class MechanismLifecycleTest {
         assertEquals(1.0, powers.get("flywheel"), 0);
     }
 
+    @Test public void flywheelPowerIsCappedNearTarget() {
+        double previousBoostPower = Shooter.recoveryBoostPower;
+        Shooter.recoveryBoostEnabled = true; // Restored in @After
+        Shooter.recoveryBoostPower = 1.0; // Above the cap, so the cap is what limits the power
+        try {
+            Shooter shooter = new Shooter(map);
+            // Encoder stays still (0 RPM). Target 100 is within the 150 RPM band, so the cap applies.
+            shooter.setTargetRPM(100);
+            shooter.update();
+            shooter.update();
+            assertEquals(Shooter.nearTargetMaxPower, powers.get("flywheel"), 0);
+
+            // 2000 RPM away: no cap, full power
+            shooter.setTargetRPM(2000);
+            shooter.update();
+            assertEquals(1.0, powers.get("flywheel"), 0);
+        } finally {
+            Shooter.recoveryBoostPower = previousBoostPower;
+        }
+    }
+
     @Test public void shootingWaitsForPermissionAndReadinessThenFeedsThroughRpmDip() {
         Intake intake = new Intake(map);
         intake.init();
