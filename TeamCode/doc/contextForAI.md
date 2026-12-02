@@ -288,6 +288,15 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, driveUtility/
   the same deadzone and max output), **field-centric** (`START_FIELD_CENTRIC = true`), and resumes the
   autonomous pose. Without one, it sets the corner start pose **(8.58, 9.19) heading 90°** at Start:
   `AUDIENCE_LEFT_CORNER_START` plus `RobotGeometry.wall` (1 in.) on both axes, the same as a red close reset.
+  All four corners since 2026-12-02 (`startPose()`): in INIT gamepad 2 Start picks the alliance and X / A pick
+  close / far (`startFar`, a `private static` remembered like the alliance; the same buttons reset the pose
+  during the match, with separate EdgeDetectors). Blue mirrors red across x = 72, far mirrors close across
+  y = 72 (heading −90°, facing the audience), so the defaults equal `FieldPoses.allianceCorner`: red close
+  (8.58, 9.19), blue close (135.42, 9.19), red far (8.58, 134.81), blue far (135.42, 134.81). Init telemetry
+  shows the corner and pose. Before that every TeleOp without auto got red close, so on blue the turret aimed
+  from the wrong spot, and in a far corner field-centric and the turret were also 180° off, until a reset.
+  Field-centric itself doesn't care about the corner: stick forward is field +x (away from the red driver at
+  the left wall), flipped to −x on blue, and the robot's heading comes from the pose.
   Test Shot and the Shot Data Collector still use the corner without the gap, (7.58, 8.19). `DriveManager.follower()` gives the Pedro follower for reading and resetting the pose (PEDRO
   backend only), and `resumedFromAuto()` says whether the pose came from autonomous.
 - `Robot` doesn't own a drive any more (only the `(HardwareMap, Telemetry)` constructor). The old `Drive`
@@ -682,8 +691,8 @@ code, and ask before assigning the empty buttons.
 **Alliance (user, 2026-11-21):** gamepad 2 Start switches it, in INIT (shown at the top of init telemetry) or
 during the match (top of running telemetry). MainTeleOp keeps it in a `private static`, so it's **remembered
 between runs until the Robot Controller app restarts**; it starts red. It goes to `OuttakeControl.setAlliance`
-(→ `TurretAim`: which hive, which zone) and the reset corners. It isn't taken from autonomous yet, and the
-no-auto start pose is still the red (audience-left) corner whatever the alliance.
+(→ `TurretAim`: which hive, which zone), the reset corners, and the no-auto start corner (with the close/far
+pick, since 2026-12-02). It isn't taken from autonomous yet.
 
 **Reset corners (user, 2026-11-21)** come from `FieldPoses.allianceCorner(alliance, far)`, robot center from
 `RobotGeometry`, plus the `RobotGeometry.wall` gap (1 in.) moved away from each wall (added 2026-11-21):
@@ -815,8 +824,8 @@ branch's shooter behavior**, so where the two differed:
 - The new MainTeleOp (2026-11-15) has **only been unit-tested, not run on the robot**. Things to watch there:
   whether a 5th ball can still get pulled in at 30% (the limit is 4), whether the last ball clears before the
   blocker closes.
-- MainTeleOp: the alliance is picked by hand (gamepad 2 Start), not passed from autonomous, and the no-auto
-  start pose is always the red corner.
+- MainTeleOp: the alliance is picked by hand (gamepad 2 Start), not passed from autonomous. The no-auto start
+  corner follows it and the close/far pick (since 2026-12-02, not yet tried on the robot).
 - The ball count read 4 all the time on the robot (section 8, beam sensors). The sensor ports were fixed
   2026-11-17; recheck with Intake Sensor Test, and confirm `getState()` true really means blocked.
 - The `ShooterData` tables cover 12.8–87.5 in. (ten rows, 2026-11-17), which spans the shooting zone. The measured
