@@ -10,6 +10,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.ShooterData;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
+import org.psilynx.psikit.core.Logger;
 
 @Configurable
 public class Outtake implements Subsystem {
@@ -31,6 +32,7 @@ public class Outtake implements Subsystem {
     private Supplier<Velocity> velocity;
     private TurretAim.Cell targetCell = TurretAim.Cell.CLOSE;
     private boolean trackingEnabled;
+    private boolean zoneRequired = true; // TeleOp; autonomous turns it off (setZoneRequired)
     private boolean flywheelEnabled;
     private boolean automaticRequested;
     private boolean manualRequested;
@@ -53,6 +55,13 @@ public class Outtake implements Subsystem {
         this.pose = pose;
         this.velocity = velocity;
     }
+
+    /**
+     * Whether automatic firing needs the robot inside TurretAim's shooting zone. On by default (TeleOp auto shoot);
+     * autonomous turns it off because each routine already decides where it shoots from.
+     */
+    public void setZoneRequired(boolean required) { zoneRequired = required; }
+    public boolean isZoneRequired() { return zoneRequired; }
 
     public void enableTracking(Alliance alliance) {
         aim.setAlliance(alliance);
@@ -122,7 +131,7 @@ public class Outtake implements Subsystem {
 
     private boolean hasValidAutomaticShot() {
         return trackingEnabled && flywheelEnabled && shooter.getTargetRPM() > 0
-                && aim.isInZone() && aim.getCell() == targetCell;
+                && (!zoneRequired || aim.isInZone()) && aim.getCell() == targetCell;
     }
 
     /** Update shot commands before Intake decides whether to feed this loop. */
@@ -172,14 +181,23 @@ public class Outtake implements Subsystem {
 
     @Override
     public void logPsiKitData() {
-
+        Logger.recordOutput("Outtake/AutoFiring", automaticFiring);
+        Logger.recordOutput("Outtake/ManualFiring", manualFiring);
+        Logger.recordOutput("Outtake/TurretNearTarget", turret.isTurretNearTarget(turretToleranceDeg));
+        turret.logPsiKitData();
     }
 
     @Override
     public void update(){
-        shooter.update();
-        turret.update();
-        lights.update();
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Shooter")) {
+            shooter.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Turret")) {
+            turret.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Lights")) {
+            lights.update();
+        }
     }
 
     @Override

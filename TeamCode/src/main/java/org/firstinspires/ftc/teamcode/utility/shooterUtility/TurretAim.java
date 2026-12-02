@@ -29,17 +29,23 @@ public class TurretAim {
 
     public static double cellSwitchY = 72;    // the hive pivot line
     public static double cellSwitchBand = 6;  // inches past the line before switching Cells
+    // Target shift (added 2026-11-27): when the robot is off to the side of the Cell, move the aim point
+    // sideways (along x, away from the robot) by shiftDepthFactor * lateral / depth inches, at most
+    // maxTargetShift. Off for testing without it (user, 2026-11-29). It also changes the distance the
+    // RPM/hood tables use, so match it to the tables: the 11-17 tables were measured without it.
+    public static boolean targetShiftEnabled = false;
     public static double shiftDepthFactor = 7.5;
     public static double maxTargetShift = 7.0;
 
     //---------------- Shooting zone (red; blue is mirrored across x = 72) ----------------
-    // Where the robot is allowed to auto-shoot from: the two rows of tiles (24 in. each) behind the Cell it's
-    // aiming at, and five columns of tiles across starting at the left wall (a 2 x 5 rectangle). For the close
-    // Cell that's y from the audience wall to 48; the far Cell's zone is the same thing from the far wall.
-    // Blue's zone is moved over one column (x 24 to 144), which is the same as mirroring it.
-    // Measured with the robot's center
-    public static double zoneWidth = 120; // inches from the left wall (red)
-    public static double zoneDepth = 48;  // inches from the wall behind the Cell
+    // Where TeleOp auto shoot is allowed to fire from (autonomous ignores it): the first row of tiles (24 in.)
+    // plus a third of the second row behind the Cell it's aiming at, and tile columns 2-4 counted from the left
+    // wall (user, 2026-11-29; was rows 1-2, columns 1-5). For the red close Cell that's x 24 to 96 and y from
+    // the audience wall to 32; the far Cell's zone is the same thing from the far wall (y 112 to 144).
+    // Blue's is mirrored across x = 72 (x 48 to 120). Measured with the robot's center
+    public static double zoneSideMin = 24; // inches from the left wall (red): column 2 starts here
+    public static double zoneSideMax = 96; // inches from the left wall (red): column 4 ends here
+    public static double zoneDepth = 32;   // inches from the wall behind the Cell: row 1 + a third of row 2
 
     //---------------- Robot ----------------
     // Where the turret pivot sits relative to the robot's center, in the robot's frame (inches).
@@ -128,27 +134,28 @@ public class TurretAim {
             targetX = FIELD_SIZE - targetX;
         }
 
-        double lateralOffset = targetX - turretX;
+        if (targetShiftEnabled) {
+            double lateralOffset = targetX - turretX;
 
-        // Calculate the straight-line depth from the turret to the target plane
-        double depthOffset = Math.abs(targetY - turretY);
+            // Calculate the straight-line depth from the turret to the target plane
+            double depthOffset = Math.abs(targetY - turretY);
 
-        // Safety: prevent division by zero if the robot is sitting exactly on the target line
-        if (depthOffset < 1.0) depthOffset = 1.0;
+            // Safety: prevent division by zero if the robot is sitting exactly on the target line
+            if (depthOffset < 1.0) depthOffset = 1.0;
 
-        // Calculate dynamic sensitivity (inversely proportional to distance)
-        // E.g., if depth is 24 inches, sensitivity is 12/24 = 0.5
-        // E.g., if depth is 96 inches, sensitivity is 12/96 = 0.125
-        double dynamicSensitivity = shiftDepthFactor / depthOffset;
+            // Calculate dynamic sensitivity (inversely proportional to distance)
+            // E.g., with shiftDepthFactor 7.5: depth 24 in. gives 0.31, depth 96 in. gives 0.078
+            double dynamicSensitivity = shiftDepthFactor / depthOffset;
 
-        // Multiply by your new dynamic sensitivity
-        double shiftAmount = lateralOffset * dynamicSensitivity;
+            // Multiply by your new dynamic sensitivity
+            double shiftAmount = lateralOffset * dynamicSensitivity;
 
-        // Clamp the shift so it never aims outside the physical walls
-        shiftAmount = Math.max(-maxTargetShift, Math.min(maxTargetShift, shiftAmount));
+            // Clamp the shift to maxTargetShift inches either way
+            shiftAmount = Math.max(-maxTargetShift, Math.min(maxTargetShift, shiftAmount));
 
-        // Apply the shift to the target
-        targetX += shiftAmount;
+            // Apply the shift to the target
+            targetX += shiftAmount;
+        }
 
         realDistance = Math.hypot(targetX - turretX, targetY - turretY);
         updateLead(vx, vy);
@@ -161,7 +168,7 @@ public class TurretAim {
         // Zone: flip the robot's position so one check works for both alliances and both Cells
         double fromSideWall = alliance == Alliance.BLUE ? FIELD_SIZE - x : x;
         double fromBackWall = far ? FIELD_SIZE - y : y;
-        inZone = fromSideWall <= zoneWidth && fromBackWall <= zoneDepth;
+        inZone = fromSideWall >= zoneSideMin && fromSideWall <= zoneSideMax && fromBackWall <= zoneDepth;
     }
 
     // Picks the aim point. Uses the robot center's velocity for the turret: the pivot is only 0.75 in. off

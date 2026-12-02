@@ -1,9 +1,12 @@
 package org.firstinspires.ftc.teamcode.subsystems.intake;
 
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
+import org.psilynx.psikit.core.Logger;
 
+@Configurable
 public class Intake implements Subsystem {
 
     //---------------- Subsystems ----------------
@@ -14,6 +17,9 @@ public class Intake implements Subsystem {
     public enum Mode { STOPPED, INTAKING, FULL, OUTTAKING, FIRING }
 
     private static final double HOLD_POWER = 0.3;
+    // Spinner + transfer power while firing. At 1.0 four balls go through in ~200 ms and the flywheel dips
+    // stack (2026-11-29 logs). Lower it in Panels to space the balls out so the wheel recovers between them.
+    public static double firePower = 0.75;
     // Diagnostics can command the motors directly until a control or action requests a mode.
     private Mode requestedMode;
     private Mode mode = Mode.STOPPED;
@@ -63,7 +69,7 @@ public class Intake implements Subsystem {
             intakeOut();
         } else if (firing) {
             mode = Mode.FIRING;
-            intakeIn(1.0);
+            intakeIn(firePower);
         } else if (requestedMode == Mode.INTAKING) {
             if (spinner.isFull()) {
                 mode = Mode.FULL;
@@ -72,7 +78,7 @@ public class Intake implements Subsystem {
             } else {
                 mode = Mode.INTAKING;
                 spinner.setSpinnerSpinIn();
-                if (spinner.getBallCount() >= 1) transfer.setTransferIn(0.2);
+                if (spinner.getBallCount() >= 1) transfer.setTransferIn(0.12);
                 else transfer.setTransferIn();
             }
         } else if (requestedMode == Mode.STOPPED || mode == Mode.FIRING) {
@@ -111,9 +117,15 @@ public class Intake implements Subsystem {
 
     @Override
     public void update(){
-        ramp.update();
-        spinner.update();
-        transfer.update();
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Intake/Ramp")) {
+            ramp.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Intake/Spinner")) {
+            spinner.update();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Intake/Transfer")) {
+            transfer.update();
+        }
     }
 
     @Override

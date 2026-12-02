@@ -6,7 +6,10 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.junit.After;
 import org.junit.Test;
 
-/** The shooting zone: two rows of tiles behind the Cell being aimed at, five columns from the alliance's side wall. */
+/**
+ * The shooting zone: row 1 plus a third of row 2 behind the Cell being aimed at (32 in.), tile columns 2-4 from
+ * the alliance's side wall (x 24-96 for red, mirrored for blue).
+ */
 public class TurretAimTest {
     private static boolean inZone(Alliance alliance, double x, double y) {
         TurretAim aim = new TurretAim(alliance); // a new one each time, so the Cell comes from this y alone
@@ -14,23 +17,31 @@ public class TurretAimTest {
         return aim.isInZone();
     }
 
-    @Test public void redCloseZoneIsFromTheAudienceWallToRowTwoAndTheLeftWallToColumnFive() {
-        assertTrue(inZone(Alliance.RED, 8, 8));
-        assertTrue(inZone(Alliance.RED, 115, 40));
-        assertFalse(inZone(Alliance.RED, 125, 40)); // sixth column
-        assertFalse(inZone(Alliance.RED, 48, 60));  // third row
+    @Test public void redCloseZoneIsRowOneAndAThirdOfRowTwoInColumnsTwoToFour() {
+        assertTrue(inZone(Alliance.RED, 30, 8));
+        assertTrue(inZone(Alliance.RED, 90, 30));
+        assertFalse(inZone(Alliance.RED, 12, 8));   // first column
+        assertFalse(inZone(Alliance.RED, 100, 8));  // fifth column
+        assertFalse(inZone(Alliance.RED, 60, 36));  // more than a third into row two
     }
 
     @Test public void farCellZoneIsTheSameThingFromTheFarWall() {
         assertTrue(inZone(Alliance.RED, 48, 120));
-        assertFalse(inZone(Alliance.RED, 48, 90));
-        assertFalse(inZone(Alliance.RED, 125, 120));
+        assertFalse(inZone(Alliance.RED, 48, 108)); // more than 32 in. from the far wall
+        assertFalse(inZone(Alliance.RED, 12, 120)); // first column
     }
 
-    @Test public void blueZoneIsRedMovedOverOneColumn() {
-        assertTrue(inZone(Alliance.BLUE, 136, 8));
-        assertTrue(inZone(Alliance.BLUE, 30, 40));
-        assertFalse(inZone(Alliance.BLUE, 20, 40)); // first column
+    @Test public void blueZoneIsRedMirrored() {
+        assertTrue(inZone(Alliance.BLUE, 114, 8));  // mirror of red x 30
+        assertTrue(inZone(Alliance.BLUE, 54, 30));  // mirror of red x 90
+        assertFalse(inZone(Alliance.BLUE, 132, 8)); // first column from blue's wall
+        assertFalse(inZone(Alliance.BLUE, 44, 8));  // fifth column from blue's wall
+    }
+
+    @Test public void autonomousShootingSpotsAreInTheZone() {
+        // Not required in auto (Outtake.setZoneRequired(false)), but nice to know they'd also pass in TeleOp
+        assertTrue(inZone(Alliance.RED, 31.6, 9.2));  // audience start preload
+        assertTrue(inZone(Alliance.RED, 48, 119));     // Two Tip garden shot
     }
 
     //---------------- Shooting on the move ----------------
@@ -40,6 +51,7 @@ public class TurretAimTest {
         TurretAim.leadScale = 1.0;
         TurretAim.leadMinSpeed = 2;
         TurretAim.leadIterations = 5;
+        TurretAim.targetShiftEnabled = false;
     }
 
     // Robot straight back from the red close Cell, facing it (heading 90 deg = +y)
@@ -103,8 +115,9 @@ public class TurretAimTest {
 
     @Test public void shotTimeTableMatchesTheMeasuredRows() {
         ShooterData data = new ShooterData();
+        // Smoothed table (2026-11-29), rows at 18 / 44.6 / 80 in.
         assertEquals(0.50, data.getShotTimeVal(18), 1e-9);
-        assertEquals(0.70, data.getShotTimeVal(50), 1e-9);
+        assertEquals(0.68, data.getShotTimeVal(44.6), 1e-9);
         assertEquals(0.85, data.getShotTimeVal(80), 1e-9);
         assertEquals(0.85, data.getShotTimeVal(200), 1e-6); // held flat past the last row
         assertEquals(data.INVALID, data.getShotTimeVal(0), 1e-9);
@@ -112,7 +125,14 @@ public class TurretAimTest {
 
     //---------------- Dynamic Aperture / Target X Shifting ----------------
 
+    @Test public void targetShiftIsOffByDefault() {
+        TurretAim aiming = new TurretAim(Alliance.RED);
+        aiming.update(12, TurretAim.redCloseCellY - 30, Math.PI / 2.0); // well off to the side
+        assertEquals(TurretAim.redCloseCellX, aiming.getTargetX(), 1e-9);
+    }
+
     @Test public void targetXShiftsToMaximizeCrossSection() {
+        TurretAim.targetShiftEnabled = true;
         TurretAim aiming = new TurretAim(Alliance.RED);
         double heading = Math.PI / 2.0;
 
@@ -121,18 +141,19 @@ public class TurretAimTest {
         double centerTargetX = aiming.getTargetX();
 
         // 2. Left Side Test
-        aiming.update(12, TurretAim.redCloseCellX - 30, heading);
+        aiming.update(12, TurretAim.redCloseCellY - 30, heading);
         double leftTargetX = aiming.getTargetX();
 
         // 3. Right Side Test
-        aiming.update(100, TurretAim.redCloseCellX - 30, heading);
+        aiming.update(100, TurretAim.redCloseCellY - 30, heading);
         double rightTargetX = aiming.getTargetX();
 
         assertTrue("Target plane intersection should shift right when robot is left", leftTargetX > centerTargetX);
-        assertTrue("Target plane intersection should shift right when robot is right", rightTargetX < centerTargetX);
+        assertTrue("Target plane intersection should shift left when robot is right", rightTargetX < centerTargetX);
     }
 
     @Test public void printTargetXGrid() {
+        TurretAim.targetShiftEnabled = true;
         TurretAim aiming = new TurretAim(Alliance.RED);
         double heading = Math.PI / 2.0;
 
@@ -157,6 +178,7 @@ public class TurretAimTest {
 
     @Test
     public void distanceScaledSensitivityShiftsMoreWhenClose() {
+        TurretAim.targetShiftEnabled = true;
         TurretAim aiming = new TurretAim(Alliance.RED);
         double heading = Math.PI / 2.0;
 

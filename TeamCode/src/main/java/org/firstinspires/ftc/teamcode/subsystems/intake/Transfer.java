@@ -22,9 +22,9 @@ public class Transfer implements Subsystem {
     private double blockerPos = 0.0;
     private boolean blockerChanged = false;
 
-    private final double blockerMin = 0.5;
+    private final double blockerMin = 0.49;
     private final double blockerMax = 0.65;
-    private final double blockerClosedPos = 0.505;
+    private final double blockerClosedPos = 0.495;
     private final double blockerOpenPos = 0.63;
     private boolean blockerOpen = false;
 

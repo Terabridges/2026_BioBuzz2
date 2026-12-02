@@ -228,8 +228,12 @@ public class Vision implements Subsystem {
 
     @Override
     public void update() {
-        limelightUpdate();
-        huskyLensUpdate();
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Vision/Limelight")) {
+            limelightUpdate();
+        }
+        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Vision/HuskyLens")) {
+            huskyLensUpdate();
+        }
     }
 
     @Override

@@ -81,6 +81,7 @@ public abstract class BaseAutoOpMode extends OpMode {
             if (executionMode() != AutoContext.Mode.PATH_TEST && usesRobot()) {
                 robot = createRobot();
                 robot.outtake.setMotionSource(follower::pose, follower::velocity);
+                robot.outtake.setZoneRequired(false); // The routine picks where to shoot; the zone is for TeleOp
                 robot.toInit();
             }
             follower.setPose(config.startPose);

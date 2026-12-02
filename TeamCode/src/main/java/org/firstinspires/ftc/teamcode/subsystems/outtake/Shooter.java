@@ -11,7 +11,9 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
+import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
 import org.firstinspires.ftc.teamcode.utility.Utility;
+import org.psilynx.psikit.core.Logger;
 
 @Configurable
 public class Shooter implements Subsystem {
@@ -36,20 +38,41 @@ public class Shooter implements Subsystem {
     public static double rpmStep = 100;
     private final double maxRPM = 6000;
     private static final double NOMINAL_VOLTAGE = 12.0;
+    // Each hub's getVoltage() is its own hub command (not in the bulk read), ~2-4 ms each. Battery voltage
+    // changes slowly, so read it a few times a second instead of on every PID update.
+    public static double voltageRefreshMs = 250.0;
+    private double cachedBatteryVoltage = Double.NaN;
+    private long lastVoltageReadNs = 0;
 
     public static double TICKS_PER_REV = 4000.0; // ELC Encoder V2 (4000 CPR)
     public static double SHOOTER_GEAR_RATIO = 1.0;
     public static double encoderSign = 1.0; // Flips decreasing ticks to positive outward RPM
-    public static double minSampleMs = 25.0;
+    public static double minSampleMs = 15.0; // Was 25; shorter now that the read time comes from the bulk read
     private int lastPos = 0;
     private long lastTimeNs = 0;
     private boolean hasLastReading = false;
+    private boolean lastTimeFromBulkClock = false;
 
     private final PIDFController flywheelPID;
-    public static double p = 0.0045, i = 0.0, d = 0.00004, f = 0.000227;
+    public static double p = 0.0025, i = 0.0, d = 0.0, f = 0.000228;
     public static double integrationBounds = 200;
-    public static double posTolerance = 100;
+    public static double posTolerance = 120;
     public static double shotSettleTimeMs = 150.0;
+    // Recovery boost: when a ball pulls the RPM more than recoveryBandRPM below target, use full power
+    // instead of the PID. P alone pushes weakly once the error gets small, so the last part of the
+    // recovery was slow (dips of ~150-190 RPM took 200-300 ms in the 2026-11-29 logs).
+    public static boolean recoveryBoostEnabled = false; // Off since 2026-12-01 (user)
+    public static double recoveryBandRPM = 60;
+    // Full power overshot ~75-90 RPM after 4-ball dumps (2026-11-29), which can send the last ball long.
+    // 0.85 after that, then 0.75, 0.8 since 2026-12-01.
+    public static double recoveryBoostPower = 0.8;
+    private boolean recoveryBoostActive = false;
+    // Near-target cap: within nearTargetBandRPM of the target (either side), power can't go above
+    // nearTargetMaxPower. Applied last, so it also limits the recovery boost inside the band.
+    public static boolean nearTargetCapEnabled = true;
+    public static double nearTargetBandRPM = 150;
+    public static double nearTargetMaxPower = 0.8;
+    private boolean nearTargetCapActive = false;
     private final ElapsedTime shotSettleTimer = new ElapsedTime();
     private boolean insideShotSpeedWindow;
     private boolean useFlywheelPID = true;
@@ -75,6 +98,8 @@ public class Shooter implements Subsystem {
         flywheel.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         flywheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         hood = map.get(Servo.class, "hood");
+
+        BulkReadClock.reset(); // Forget a previous OpMode's bulk read time
 
         flywheelPID = new PIDFController(p, i, d, f);
         stop();
@@ -151,45 +176,79 @@ public class Shooter implements Subsystem {
         return tpm / 60;
     }
 
-    private double getPositionRPM() {
+    /**
+     * Updates currentRPM from the change in encoder position over at least minSampleMs.
+     * Returns true only on loops that got a new speed sample.
+     */
+    private boolean updateMeasuredRPM() {
+        long beforeReadNs = System.nanoTime();
         int currentPos = flywheel.getCurrentPosition();
-        long currentTimeNs = System.nanoTime();
+        long afterReadNs = System.nanoTime();
 
-        if (!hasLastReading) {
+        // With MANUAL bulk caching the position came from the bulk read at the start of the loop, so use
+        // that read's time. Otherwise getCurrentPosition() just read the hub, so use the middle of that read.
+        long bulkReadNs = BulkReadClock.getReadTimeNs();
+        boolean fromBulkClock = bulkReadNs != 0;
+        long currentTimeNs = fromBulkClock ? bulkReadNs : beforeReadNs + (afterReadNs - beforeReadNs) / 2;
+
+        // The two clocks can have different zeros, so start a new window if the source changed.
+        if (!hasLastReading || fromBulkClock != lastTimeFromBulkClock) {
             lastPos = currentPos;
             lastTimeNs = currentTimeNs;
+            lastTimeFromBulkClock = fromBulkClock;
             hasLastReading = true;
-            return currentRPM;
+            return false;
         }
 
         long elapsedNs = currentTimeNs - lastTimeNs;
-        if (elapsedNs >= (long) (minSampleMs * 1_000_000.0)) {
-            double deltaTicks = (currentPos - lastPos) * encoderSign;
-            double deltaSeconds = elapsedNs / 1_000_000_000.0;
-            currentRPM = velToRPM(deltaTicks / deltaSeconds);
+        if (elapsedNs < (long) (minSampleMs * 1_000_000.0)) return false;
 
-            lastPos = currentPos;
-            lastTimeNs = currentTimeNs;
-        }
+        double deltaTicks = (currentPos - lastPos) * encoderSign;
+        double deltaSeconds = elapsedNs / 1_000_000_000.0;
+        currentRPM = velToRPM(deltaTicks / deltaSeconds);
 
-        return currentRPM;
+        lastPos = currentPos;
+        lastTimeNs = currentTimeNs;
+        return true;
     }
 
     public double setFlywheelPID(double targetRPM) {
+        // Only run the PID on a new speed sample. Between samples the RPM is held, so the D term would
+        // see zero change for a few loops and then one big jump (a spike in power). Hold the power instead.
+        if (!updateMeasuredRPM()) return flywheelPow;
+
         flywheelPID.setPIDF(p, i, d, f);
-        currentRPM = getPositionRPM();
-        double requestedPower = flywheelPID.calculate(currentRPM, targetRPM);
-        flywheelPow = util.clamp(requestedPower * batteryCompensation(), 0, flywheelMaxPower);
+        double requestedPower = flywheelPID.calculate(currentRPM, targetRPM); // Always run, keeps PID state current
+
+        recoveryBoostActive = recoveryBoostEnabled && targetRPM - currentRPM > recoveryBandRPM;
+        double pidPower = util.clamp(requestedPower * batteryCompensation(), 0, flywheelMaxPower);
+        // Never less than the PID asks for: on spin-up from 0 the PID wants full power, so keep that
+        flywheelPow = recoveryBoostActive
+                ? Math.max(pidPower, Math.min(recoveryBoostPower, flywheelMaxPower))
+                : pidPower;
+
+        nearTargetCapActive = nearTargetCapEnabled && Math.abs(targetRPM - currentRPM) <= nearTargetBandRPM;
+        if (nearTargetCapActive) flywheelPow = Math.min(flywheelPow, nearTargetMaxPower);
         return flywheelPow;
     }
 
     private double batteryCompensation() {
+        long nowNs = System.nanoTime();
+        if (Double.isNaN(cachedBatteryVoltage) || nowNs - lastVoltageReadNs >= (long) (voltageRefreshMs * 1_000_000.0)) {
+            cachedBatteryVoltage = readBatteryVoltage();
+            lastVoltageReadNs = nowNs;
+        }
+        return Double.isFinite(cachedBatteryVoltage) ? NOMINAL_VOLTAGE / cachedBatteryVoltage : 1.0;
+    }
+
+    /** Lowest valid voltage across the hubs, or +infinity if none read. */
+    private double readBatteryVoltage() {
         double batteryVoltage = Double.POSITIVE_INFINITY;
         for (VoltageSensor sensor : voltageSensors) {
             double voltage = sensor.getVoltage();
             if (voltage > 0 && Double.isFinite(voltage)) batteryVoltage = Math.min(batteryVoltage, voltage);
         }
-        return Double.isFinite(batteryVoltage) ? NOMINAL_VOLTAGE / batteryVoltage : 1.0;
+        return batteryVoltage;
     }
 
     public void setFlywheelRPM(double target){
@@ -259,6 +318,9 @@ public class Shooter implements Subsystem {
         newRPM = 0;
         flywheelPow = 0;
         hasLastReading = false;
+        cachedBatteryVoltage = Double.NaN; // Read fresh on the next spin-up
+        recoveryBoostActive = false;
+        nearTargetCapActive = false;
         hoodChanged = false;
         insideShotSpeedWindow = false;
         flywheelPID.reset();
@@ -279,13 +341,21 @@ public class Shooter implements Subsystem {
             if (newRPM <= 0) {
                 flywheelPID.reset();
                 flywheelPow = 0;
-                currentRPM = getPositionRPM();
+                recoveryBoostActive = false;
+                nearTargetCapActive = false;
+                updateMeasuredRPM();
             } else {
                 setFlywheelRPM(newRPM);
             }
         }
 
         setFlywheel(flywheelPow);
+
+        // Every loop, so logs show each sample and what power it caused (telemetry only logs ~4/s)
+        Logger.recordOutput("Shooter/RPM", currentRPM);
+        Logger.recordOutput("Shooter/Power", flywheelPow);
+        Logger.recordOutput("Shooter/RecoveryBoost", recoveryBoostActive);
+        Logger.recordOutput("Shooter/NearTargetCap", nearTargetCapActive);
 
         if (hoodChanged){
             setHood(hoodPos);

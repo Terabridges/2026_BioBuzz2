@@ -10,7 +10,7 @@ public class ShooterData {
     public final double MAX_DISTANCE = 1000; // inches
     public final double INVALID = -2;
 
-    private final double MIN_RPM = 2070;
+    private final double MIN_RPM = 1990; // 0 in. end row: 20 below the 22.6 in. row (user, 2026-12-01; was 2070 from the old table)
     private final double MAX_RPM = 2520;
     private final double MIN_ANGLE = 0.400;
     private final double MAX_ANGLE = 0.820;
@@ -32,11 +32,13 @@ public class ShooterData {
     }
 
     //---------------- Data ----------------
+    // RPM and hood: the teammate's 2026-11-27 retune (git b7def4a) as measured, no +20 RPM, no blending.
+    // Back in use 2026-12-01 (user).
     private void addRPMData() {
         rpmLUT.add(MIN_DISTANCE, MIN_RPM);
-        rpmLUT.add(22.6, 2030);
-        rpmLUT.add(30.0, 2070);
-        rpmLUT.add(37.3, 2080);
+        rpmLUT.add(22.6, 2010); // 2030 measured, set to match 30.0 in. (user, 2026-12-01)
+        rpmLUT.add(30.0, 2010); // 2070 measured, -60 (user, 2026-12-01)
+        rpmLUT.add(37.3, 2065); // 2080 measured, -15 (user, 2026-12-01)
         rpmLUT.add(41.7, 2080);
         rpmLUT.add(48.5, 2150);
         rpmLUT.add(51.8, 2150);
@@ -58,14 +60,18 @@ public class ShooterData {
         angleLUT.add(MAX_DISTANCE, MAX_ANGLE);
     }
 
+    // Smoothed 2026-11-29 from the 2026-11-19 measured table (18/27/38/50/66/80 in. = 0.50/0.50/0.65/0.70/0.80/0.85 s):
+    // same ends, but the climb is spread out so it always rises and the 27-38 in. jump is gone
     private void addShotTimeData() {
         shotTimeLUT.add(MIN_DISTANCE, MIN_SHOT_TIME);
-        shotTimeLUT.add(18, 0.50);
-        shotTimeLUT.add(27, 0.50);
-        shotTimeLUT.add(38, 0.65);
-        shotTimeLUT.add(50, 0.70);
-        shotTimeLUT.add(66, 0.80);
-        shotTimeLUT.add(80, 0.85);
+        shotTimeLUT.add(18.0, 0.50);
+        shotTimeLUT.add(26.9, 0.55);
+        shotTimeLUT.add(35.7, 0.61);
+        shotTimeLUT.add(44.6, 0.68);
+        shotTimeLUT.add(53.4, 0.73);
+        shotTimeLUT.add(62.3, 0.78);
+        shotTimeLUT.add(71.1, 0.82);
+        shotTimeLUT.add(80.0, 0.85);
         shotTimeLUT.add(MAX_DISTANCE, MAX_SHOT_TIME);
     }
 

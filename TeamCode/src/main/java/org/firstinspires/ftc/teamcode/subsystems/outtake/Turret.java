@@ -10,6 +10,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
 import org.firstinspires.ftc.teamcode.utility.AbsoluteAnalogEncoder;
 import org.firstinspires.ftc.teamcode.utility.Utility;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
+import org.psilynx.psikit.core.Logger;
 
 public class Turret implements Subsystem {
 
@@ -35,7 +36,7 @@ public class Turret implements Subsystem {
     double error;
 
 
-    private final double turretDefaultVel = 0.5; // servo units per second, 0.5 = full travel in 2 sec
+    private final double turretDefaultVel = 0.8; // servo units per second, 0.8 = full travel in 1.25 sec
     private final double turretManualVel = 0.3; // positive = counterclockwise (left)
 
     private final double turretRangeDeg = 480;
@@ -134,6 +135,21 @@ public class Turret implements Subsystem {
     public double getRightTurretOffset(){return rightTurretOffset;}
 
     //---------------- Interface Methods ----------------
+    /**
+     * Commanded vs real turret, to check whether the servos keep up with turretDefaultVel (added 2026-12-01).
+     * Positions are servo units (0-1, 480 turret deg). The encoder reads the left servo's shaft: 0-360 servo deg
+     * per turn, with an offset and direction that aren't calibrated, so compare how it moves, not its value.
+     * With MANUAL bulk caching the analog read comes from the loop's bulk read.
+     */
+    @Override
+    public void logPsiKitData() {
+        Logger.recordOutput("Turret/TargetPos", turretTargetPos);
+        Logger.recordOutput("Turret/CommandPos", turretCurrentPos);
+        Logger.recordOutput("Turret/CommandLagDeg", (turretTargetPos - turretCurrentPos) * turretRangeDeg);
+        Logger.recordOutput("Turret/EncoderVolts", turretEnc.getVoltage());
+        Logger.recordOutput("Turret/EncoderServoDeg", turretEnc.getCurrentPosition());
+    }
+
     @Override
     public void stop(){
         stopTurret();

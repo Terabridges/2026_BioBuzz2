@@ -68,15 +68,27 @@ public class MechanismLifecycleTest {
     };
 
     private double previousShotSettleTimeMs;
+    private double previousMinSampleMs;
+    private double previousVoltageRefreshMs;
+    private boolean previousRecoveryBoostEnabled;
 
     @Before public void bypassShotSettleDelay() {
         previousShotSettleTimeMs = Shooter.shotSettleTimeMs;
         Shooter.shotSettleTimeMs = 0;
+        // Tests call update() microseconds apart: take a speed sample and read the voltage on every update
+        previousMinSampleMs = Shooter.minSampleMs;
+        Shooter.minSampleMs = 0;
+        previousVoltageRefreshMs = Shooter.voltageRefreshMs;
+        Shooter.voltageRefreshMs = 0;
+        previousRecoveryBoostEnabled = Shooter.recoveryBoostEnabled;
     }
 
     @After public void resetShooterSettings() {
         Shooter.flywheelTargetRPM = 0;
         Shooter.shotSettleTimeMs = previousShotSettleTimeMs;
+        Shooter.minSampleMs = previousMinSampleMs;
+        Shooter.voltageRefreshMs = previousVoltageRefreshMs;
+        Shooter.recoveryBoostEnabled = previousRecoveryBoostEnabled;
     }
 
     @Test public void intakeStopImmediatelyZerosBothMotorsAndClearsCommands() {
@@ -103,6 +115,7 @@ public class MechanismLifecycleTest {
         outtake.init();
         outtake.shooter.setTargetRPM(2000);
         outtake.turret.turnTurretLeft();
+        outtake.update(); // First update only starts the speed window; the PID waits for a sample
         outtake.update();
         assertTrue(powers.get("flywheel") > 0);
         assertFalse(outtake.turret.isTurretAtTarget());
@@ -149,6 +162,7 @@ public class MechanismLifecycleTest {
 
     @Test public void flywheelCompensatesForBatteryVoltageAndClampsPower() {
         map.voltageSensor.put("battery", map.get(VoltageSensor.class, "battery"));
+        Shooter.recoveryBoostEnabled = false; // Target 100 from rest would otherwise get the boost power
         Shooter shooter = new Shooter(map);
         // Keep the encoder stationary and choose a target that leaves power headroom.
         shooter.setTargetRPM(100);
@@ -171,6 +185,27 @@ public class MechanismLifecycleTest {
         shooter.setTargetRPM(2000);
         shooter.update();
         assertEquals(1.0, powers.get("flywheel"), 0);
+    }
+
+    @Test public void flywheelPowerIsCappedNearTarget() {
+        double previousBoostPower = Shooter.recoveryBoostPower;
+        Shooter.recoveryBoostEnabled = true; // Restored in @After
+        Shooter.recoveryBoostPower = 1.0; // Above the cap, so the cap is what limits the power
+        try {
+            Shooter shooter = new Shooter(map);
+            // Encoder stays still (0 RPM). Target 100 is within the 150 RPM band, so the cap applies.
+            shooter.setTargetRPM(100);
+            shooter.update();
+            shooter.update();
+            assertEquals(Shooter.nearTargetMaxPower, powers.get("flywheel"), 0);
+
+            // 2000 RPM away: no cap, full power
+            shooter.setTargetRPM(2000);
+            shooter.update();
+            assertEquals(1.0, powers.get("flywheel"), 0);
+        } finally {
+            Shooter.recoveryBoostPower = previousBoostPower;
+        }
     }
 
     @Test public void shootingWaitsForPermissionAndReadinessThenFeedsThroughRpmDip() {
