@@ -16,6 +16,8 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
     private final AutoMenu menu = new AutoMenu(AutoCatalog.ENTRIES);
     private boolean previousUp;
     private boolean previousDown;
+    private boolean previousLeft;
+    private boolean previousRight;
     private boolean previousA;
     private boolean previousB;
 
@@ -23,12 +25,14 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         menu.reset();
         previousUp = false;
         previousDown = false;
+        previousLeft = false;
+        previousRight = false;
         previousA = false;
         previousB = false;
     }
 
     @Override protected final boolean usesRobot() {
-        return menu.selected().requiresRobot;
+        return selectedEntry().requiresRobot;
     }
 
     @Override protected final void updateSelection() {
@@ -36,18 +40,26 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         else if (gamepad1.a && !previousA) menu.enter();
         else if (gamepad1.dpad_down && !previousDown) menu.move(1);
         else if (gamepad1.dpad_up && !previousUp) menu.move(-1);
+        else if (gamepad1.dpad_left && !previousLeft) menu.adjustWait(-1);
+        else if (gamepad1.dpad_right && !previousRight) menu.adjustWait(1);
         previousUp = gamepad1.dpad_up;
         previousDown = gamepad1.dpad_down;
+        previousLeft = gamepad1.dpad_left;
+        previousRight = gamepad1.dpad_right;
         previousA = gamepad1.a;
         previousB = gamepad1.b;
     }
 
     @Override protected final AutoConfig selectedConfig() {
-        return menu.selected().config;
+        return menu.isConfirmed() ? menu.selectedConfig() : AutoCatalog.UNCONFIRMED.config;
     }
 
     @Override protected final AutoRoutine createRoutine(AutoContext context) {
-        return menu.selected().create(context);
+        return selectedEntry().create(context);
+    }
+
+    private AutoCatalog.Entry selectedEntry() {
+        return menu.isConfirmed() ? menu.selected() : AutoCatalog.UNCONFIRMED;
     }
 
     @Override protected final void addSelectionTelemetry() {
@@ -63,6 +75,14 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         telemetry.addLine("D-pad up/down: browse | A: enter/confirm | B: back");
         if (executionMode() == AutoContext.Mode.PATH_TEST) {
             telemetry.addLine("Path tests skip mechanisms.");
+        }
+        if (menu.isRoutineConfirmed()) {
+            AutoConfig config = menu.selectedConfig();
+            if (config.hasHiveWait()) {
+                telemetry.addData("Max hive wait", "%d s (D-pad left/right)", config.maxHiveWaitSeconds);
+            } else if (config.hasPartnerWait()) {
+                telemetry.addData("Partner wait at Garden", "%d s (D-pad left/right)", config.partnerWaitSeconds);
+            }
         }
     }
 }

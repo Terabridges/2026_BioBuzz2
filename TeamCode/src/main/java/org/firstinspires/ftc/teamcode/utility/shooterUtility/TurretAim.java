@@ -59,7 +59,11 @@ public class TurretAim {
     public static double leadMinSpeed = 2;  // in/s. Slower than this counts as stopped: no lead
     public static int leadIterations = 5;   // flight time depends on distance and distance on flight time, so repeat a few times
 
-    public enum Cell { CLOSE, FAR }
+    public enum Cell {
+        CLOSE, FAR;
+
+        public Cell opposite() { return this == CLOSE ? FAR : CLOSE; }
+    }
 
     private static final double FIELD_SIZE = 144;
     private final ShooterData shooterData = new ShooterData(); // for the flight-time table

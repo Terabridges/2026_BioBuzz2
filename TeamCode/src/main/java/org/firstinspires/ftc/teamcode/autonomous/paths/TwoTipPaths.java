@@ -5,45 +5,60 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.pedropathing.paths.interpolator.Interpolator;
 
+import java.util.function.UnaryOperator;
+import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses.TwoTip;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
-/** Driving legs for the Red Audience Two Tip route. */
+/** Driving legs for both Two Tip routes, defined from Red reference poses. */
 public final class TwoTipPaths {
 
     // --- Close Paths ---
     public final Path startToGarden;
     public final Path gardenToRearFlowerLineup;
     public final Path rearFlowerApproach;
-    public final Path flowerToPark;
 
     // --- Far Paths ---
     public final Path farPreloadToRearFlower;
-    public final Path farRearFlowerToPark;
 
-    public TwoTipPaths(Pose startPose) {
+    public TwoTipPaths(Pose startPose, Alliance alliance) {
+        UnaryOperator<Pose> point = redPose -> FieldPoses.forAlliance(redPose, alliance);
         // Close Routine
-        startToGarden = Paths.curve(startPose, TwoTip.GARDEN_CONTROL, TwoTip.GARDEN)
-                .linear(startPose, TwoTip.GARDEN);
+        startToGarden = buildStartToGarden(startPose, point);
 
-        gardenToRearFlowerLineup = Paths.curve(TwoTip.GARDEN, TwoTip.CROSS_FIELD_CONTROL_1,
-                        TwoTip.CROSS_FIELD_CONTROL_2, TwoTip.CROSS_FIELD_CONTROL_3, TwoTip.REAR_FLOWER_LINEUP)
-                .linear(TwoTip.GARDEN, TwoTip.REAR_FLOWER_LINEUP);
+        gardenToRearFlowerLineup = Paths.curve(point.apply(TwoTip.GARDEN), point.apply(TwoTip.CROSS_FIELD_CONTROL_1),
+                        point.apply(TwoTip.CROSS_FIELD_CONTROL_2), point.apply(TwoTip.CROSS_FIELD_CONTROL_3), point.apply(TwoTip.REAR_FLOWER_LINEUP))
+                .linear(point.apply(TwoTip.GARDEN), point.apply(TwoTip.REAR_FLOWER_LINEUP));
 
-        rearFlowerApproach = Paths.line(TwoTip.REAR_FLOWER_FACING_WALL, TwoTip.REAR_FLOWER_INTAKE)
-                .constant(TwoTip.REAR_FLOWER_INTAKE)
+        rearFlowerApproach = Paths.line(point.apply(TwoTip.REAR_FLOWER_FACING_WALL), point.apply(TwoTip.REAR_FLOWER_INTAKE))
+                .constant(point.apply(TwoTip.REAR_FLOWER_INTAKE))
                 .with(Constants.foresightConfig.maxPathSpeed.at(0.5));
 
-        flowerToPark = Paths.line(TwoTip.REAR_FLOWER_INTAKE, TwoTip.PARK)
-                .constant(TwoTip.PARK);
-
         // Far Routine
-        farPreloadToRearFlower = Paths.curve(startPose, TwoTip.FAR_PRELOAD_TO_REAR_FLOWER_CONTROL, TwoTip.FAR_PRELOAD_TO_REAR_FLOWER)
+        farPreloadToRearFlower = Paths.curve(startPose, point.apply(TwoTip.FAR_PRELOAD_TO_REAR_FLOWER_CONTROL), point.apply(TwoTip.FAR_PRELOAD_TO_REAR_FLOWER))
                 .heading(Interpolator.piecewise()
-                        .until(0.7211, Interpolator.linear(TwoTip.FAR_SEGMENT_1_START, TwoTip.FAR_SEGMENT_1_END))
-                        .until(1.0, Interpolator.linear(TwoTip.FAR_SEGMENT_2_START, TwoTip.FAR_SEGMENT_2_END)));
+                        .until(0.7211, Interpolator.linear(point.apply(TwoTip.FAR_SEGMENT_1_START), point.apply(TwoTip.FAR_SEGMENT_1_END)))
+                        .until(1.0, Interpolator.linear(point.apply(TwoTip.FAR_SEGMENT_2_START), point.apply(TwoTip.FAR_SEGMENT_2_END))));
+    }
 
-        farRearFlowerToPark = Paths.line(TwoTip.FAR_PRELOAD_TO_REAR_FLOWER, TwoTip.FAR_PARK)
-                .constant(TwoTip.FAR_PARK);
+    static Path buildStartToGarden(Pose startPose, UnaryOperator<Pose> point) {
+        return Paths.curve(startPose, point.apply(TwoTip.GARDEN_CONTROL), point.apply(TwoTip.GARDEN))
+                .linear(startPose, point.apply(TwoTip.GARDEN));
+    }
+
+    public static Path rearFlowerToSideFlower(Alliance alliance) {
+        Pose start = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_INTAKE, alliance);
+        Pose end = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
+        return Paths.curve(start, FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance),
+                        FieldPoses.forAlliance(TwoTip.SIDE_FLOWER_CONTROL, alliance), end)
+                .linear(start, end);
+    }
+
+    public static Path sideFlowerToFarShot(Alliance alliance) {
+        Pose start = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
+        Pose end = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance);
+        return Paths.curve(start, FieldPoses.forAlliance(TwoTip.SIDE_FLOWER_CONTROL, alliance),
+                        FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance), end)
+                .linear(start, end);
     }
 }

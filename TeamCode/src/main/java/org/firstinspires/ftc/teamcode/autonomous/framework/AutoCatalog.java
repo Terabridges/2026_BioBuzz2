@@ -1,7 +1,7 @@
 package org.firstinspires.ftc.teamcode.autonomous.framework;
 
 import com.pedropathing.math.Pose;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -17,6 +17,7 @@ import org.firstinspires.ftc.teamcode.autonomous.routines.*;
  - Competition initializes Robot at Start when the selected entry needs it.
  */
 public final class AutoCatalog {
+    private static final int DEFAULT_HIVE_WAIT_SECONDS = 5;
     public static final class Entry {
         public final AutoConfig config;
         public final boolean requiresRobot;
@@ -33,46 +34,43 @@ public final class AutoCatalog {
         }
     }
 
-    public static final List<Entry> ENTRIES = Collections.unmodifiableList(Arrays.asList(
-            // ---------------- BLUE ALLIANCE (Default kept for safety) ----------------
-            doNothing(Alliance.BLUE, StartSide.AUDIENCE, FieldPoses.BLUE_AUDIENCE_START),
-            doNothing(Alliance.BLUE, StartSide.REAR, FieldPoses.BLUE_REAR_START),
+    public static final Entry UNCONFIRMED = new Entry(
+            new AutoConfig("No auto selected", Alliance.BLUE, StartSide.AUDIENCE,
+                    FieldPoses.BLUE_AUDIENCE_START, false),
+            false, context -> new DoNothingRoutine());
 
-            // ---------------- RED AUDIENCE (CLOSE) ----------------
-            doNothing(Alliance.RED, StartSide.AUDIENCE, FieldPoses.RED_AUDIENCE_START),
+    public static final List<Entry> ENTRIES = buildEntries();
 
-            new Entry(new AutoConfig("Preload Tip Close", Alliance.RED, StartSide.AUDIENCE,
-                    FieldPoses.RED_AUDIENCE_START), true, ShootPreloadRoutine::new), //Preload, park?
+    private static List<Entry> buildEntries() {
+        List<Entry> entries = new ArrayList<>();
+        for (Alliance alliance : Alliance.values()) {
+            addRoutes(entries, alliance, StartSide.AUDIENCE, FieldPoses.RED_AUDIENCE_START);
+            addRoutes(entries, alliance, StartSide.REAR, FieldPoses.RED_REAR_START);
+        }
+        return Collections.unmodifiableList(entries);
+    }
 
-            new Entry(new AutoConfig("Two Tip Close", Alliance.RED, StartSide.AUDIENCE,
-                    FieldPoses.RED_AUDIENCE_START), true, context -> new TwoTipRoutine(context, false)), //Accommodate partner shooting their preload look down
+    private static void addRoutes(List<Entry> entries, Alliance alliance, StartSide redSide, Pose redStart) {
+        StartSide fieldSide = alliance == Alliance.RED ? redSide : redSide.opposite();
+        Pose start = FieldPoses.forAlliance(redStart, alliance);
+        entries.add(new Entry(new AutoConfig("Park Only", alliance, fieldSide, start),
+                false, context -> new FinishWithParkRoutine(context, new DoNothingRoutine())));
+        entries.add(new Entry(new AutoConfig("Preload + Park", alliance, fieldSide, start),
+                true, context -> new FinishWithParkRoutine(context, new ShootPreloadRoutine(context))));
 
-            //TODO: Accommodate partner shooting
-//            new Entry(new AutoConfig("Two Tip Close Partner Help", Alliance.RED, StartSide.AUDIENCE,
-//                    FieldPoses.RED_AUDIENCE_START), true, context -> new TwoTipRoutine(context, false)), //Accommodate partner shooting their preload
-
-
-            new Entry(new AutoConfig("3 Tip Close", Alliance.RED, StartSide.AUDIENCE,
-                    FieldPoses.RED_AUDIENCE_START), true, context -> new ThreeTipRoutine(context, false)), //Preload, garden and wait, shoot flower shoot
-
-
-            // ---------------- RED REAR (FAR) ----------------
-            doNothing(Alliance.RED, StartSide.REAR, FieldPoses.RED_REAR_START),
-
-            new Entry(new AutoConfig("Preload Tip Far", Alliance.RED, StartSide.REAR,
-                    FieldPoses.RED_REAR_START), true, ShootPreloadRoutine::new), //Wait, preload
-
-            new Entry(new AutoConfig("Two Tip Far Wait", Alliance.RED, StartSide.REAR,
-                    FieldPoses.RED_REAR_START), true, context -> new TwoTipRoutine(context, true)), //Wait, preload and flower
-
-
-            new Entry(new AutoConfig("3 Tip Far Wait", Alliance.RED, StartSide.REAR,
-                    FieldPoses.RED_REAR_START), true, context -> new ThreeTipRoutine(context, true)) //Wait, preload and flower, drive other side, garden and side
-    ));
-
-    private static Entry doNothing(Alliance alliance, StartSide side, Pose startPose) {
-        return new Entry(new AutoConfig("Do Nothing", alliance, side, startPose, false),
-                false, context -> new DoNothingRoutine());
+        if (redSide == StartSide.AUDIENCE) {
+            entries.add(new Entry(new AutoConfig("Two Tip", alliance, fieldSide, start),
+                    true, TwoTipRoutine::new));
+            entries.add(new Entry(new AutoConfig("Two Tip Plus", alliance, fieldSide, start),
+                    true, context -> new TwoTipRoutine(context, true)));
+            entries.add(new Entry(new AutoConfig("Three Tip", alliance, fieldSide, start)
+                    .withPartnerWaitSeconds(4), true, ThreeTipRoutine::new));
+        } else {
+            entries.add(new Entry(new AutoConfig("Two Tip (Delayed Start)", alliance, fieldSide, start)
+                    .withMaxHiveWaitSeconds(DEFAULT_HIVE_WAIT_SECONDS), true, TwoTipRoutine::new));
+            entries.add(new Entry(new AutoConfig("Three Tip (Delayed Start)", alliance, fieldSide, start)
+                    .withMaxHiveWaitSeconds(DEFAULT_HIVE_WAIT_SECONDS), true, ThreeTipRoutine::new));
+        }
     }
     private AutoCatalog() {}
 }

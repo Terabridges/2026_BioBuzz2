@@ -70,10 +70,8 @@ public abstract class BaseAutoOpMode extends OpMode {
     @Override public final void init_loop() {
         updateSelection();
         AutoConfig selected = selectedConfig();
-        if (selected != config) {
-            config = selected;
-            follower.setPose(config.startPose);
-        }
+        if (!selected.startPose.equals(config.startPose)) follower.setPose(selected.startPose);
+        config = selected;
         showTelemetry();
     }
 

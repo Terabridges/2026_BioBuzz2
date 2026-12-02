@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.pedropathing.drivetrain.Drivetrain;
@@ -16,14 +18,17 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.firstinspires.ftc.teamcode.actions.Action;
+import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoCatalog;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
+import org.firstinspires.ftc.teamcode.autonomous.framework.AutoMenu;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
+import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim.Cell;
 import org.mockito.Mockito.*;
 import org.junit.Before;
 import org.junit.Test;
@@ -37,11 +42,13 @@ public class ThreeTipRoutineTest {
     @Before
     public void setup() {
         closeEntry = AutoCatalog.ENTRIES.stream()
-                .filter(candidate -> candidate.config.name.equals("3 Tip Close"))
-                .findFirst().orElseThrow(() -> new AssertionError("3 Tip Close routine not found in catalog"));
+                .filter(candidate -> candidate.config.alliance == Alliance.RED)
+                .filter(candidate -> candidate.config.name.equals("Three Tip"))
+                .findFirst().orElseThrow(() -> new AssertionError("Three Tip routine not found in catalog"));
         farEntry = AutoCatalog.ENTRIES.stream()
-                .filter(candidate -> candidate.config.name.equals("3 Tip Far Wait"))
-                .findFirst().orElseThrow(() -> new AssertionError("3 Tip Far Wait routine not found in catalog"));
+                .filter(candidate -> candidate.config.alliance == Alliance.RED)
+                .filter(candidate -> candidate.config.name.equals("Three Tip (Delayed Start)"))
+                .findFirst().orElseThrow(() -> new AssertionError("Three Tip (Delayed Start) routine not found in catalog"));
 
         follower.paths.clear();
         follower.stopCommands = 0;
@@ -50,8 +57,8 @@ public class ThreeTipRoutineTest {
 
     @Test
     public void testHardwareIsRequired() {
-        assertTrue("3 Tip Close should require robot hardware", closeEntry.requiresRobot);
-        assertTrue("3 Tip Far Wait should require robot hardware", farEntry.requiresRobot);
+        assertTrue("Audience Three Tip should require robot hardware", closeEntry.requiresRobot);
+        assertTrue("Rear Three Tip should require robot hardware", farEntry.requiresRobot);
     }
 
     @Test
@@ -79,6 +86,7 @@ public class ThreeTipRoutineTest {
         }
 
         assertEquals("Audience side should execute all 4 paths", 4, follower.paths.size());
+        assertRedPark(follower.paths.get(3));
         assertEquals(1, follower.turnCommands);
         assertEquals(AutoRoutine.Result.SUCCEEDED, routine.result());
         System.out.println("==========================================\n");
@@ -135,7 +143,7 @@ public class ThreeTipRoutineTest {
 
         // Pass the mockRobot and the proper config
         AutoRoutine routine = new ThreeTipRoutine(
-                new AutoContext(config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get), true);
+                new AutoContext(config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
 
         routine.start();
         routine.update(); // Update 1: Reads vision (false), stays in wait state
@@ -158,38 +166,58 @@ public class ThreeTipRoutineTest {
     }
 
     @Test
-    public void testHiveWaitTimeoutFallback_AdvancesAfterFiveSeconds() throws Exception {
+    public void testHiveWaitTimeoutFallback_UsesAdjustedMenuWait() throws Exception {
         System.out.println("=== RUNNING HIVE WAIT TIMEOUT FALLBACK TEST ===");
         Robot mockRobot = createMockRobot();
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(false);
 
-        AutoRoutine routine = new ThreeTipRoutine(
-                new AutoContext(farEntry.config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get), true);
+        AutoMenu menu = new AutoMenu(AutoCatalog.ENTRIES);
+        menu.move(1); // Red
+        menu.enter();
+        menu.move(1); // Rear
+        menu.enter();
+        menu.move(-1); // Three Tip (Delayed Start)
+        menu.enter();
+        assertEquals(farEntry, menu.selected());
+        assertEquals(5, menu.selectedConfig().maxHiveWaitSeconds);
+        menu.adjustWait(-1);
+        menu.adjustWait(-1);
+        menu.adjustWait(-1);
+        menu.back();
+        assertFalse(menu.isRoutineConfirmed());
+        menu.adjustWait(1);
+        assertEquals(2, menu.selectedConfig().maxHiveWaitSeconds);
+
+        AutoRoutine routine = menu.selected().create(
+                new AutoContext(menu.selectedConfig(), follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
 
         routine.start();
         routine.update();
         assertTrue("Should initially block waiting for hive",
                 routine.state().contains("Waiting for hive tip"));
 
-        // Fast-forward waitTimer past HIVE_WAIT_TIMEOUT_SECONDS (5.0s)
-        setElapsedSeconds(routine, "waitTimer", 5.1);
+        setElapsedSeconds(routine, "waitTimer", 1.0);
+        routine.update();
+        assertTrue(routine.state().contains("Waiting for hive tip"));
+
+        setElapsedSeconds(routine, "waitTimer", 2.1);
         routine.update();
 
-        assertFalse("Should fall back and advance past hive wait after 5s timeout",
+        assertFalse("Should fall back and advance past the adjusted hive wait",
                 routine.state().contains("Waiting for hive tip"));
-        System.out.println("State after 5s hive timeout: " + routine.state());
+        System.out.println("State after adjusted hive timeout: " + routine.state());
         routine.stop();
         System.out.println("===============================================\n");
     }
 
     @Test
-    public void testShotTimeout_AbortsRoutineWithTimedOutResult() throws Exception {
-        System.out.println("=== RUNNING SHOT TIMEOUT ABORT TEST ===");
+    public void testShotTimeout_SkipsRemainingScoringAndParks() throws Exception {
+        follower.pose = closeEntry.config.startPose;
         Robot mockRobot = createMockRobot();
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(true);
 
         AutoRoutine routine = new ThreeTipRoutine(
-                new AutoContext(closeEntry.config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get), false);
+                new AutoContext(closeEntry.config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
 
         routine.start();
         routine.update(); // Transitions from WAIT_FOR_HIVE_PRELOAD -> SHOOT_PRELOAD
@@ -199,12 +227,15 @@ public class ThreeTipRoutineTest {
         when(timedOutShoot.result()).thenReturn(Action.Result.TIMED_OUT);
         setField(routine, "shoot", timedOutShoot);
 
-        routine.update(); // Evaluates shotTimedOut() -> SHOT_TIMEOUT
+        routine.update();
+        routine.update(); // Enter the parking state.
+        assertEquals(AutoRoutine.Result.RUNNING, routine.result());
+        assertEquals(1, follower.paths.size());
+        assertRedPark(follower.paths.get(0));
 
-        assertTrue("Routine should finish when shot times out", routine.isFinished());
-        assertEquals("Result should be TIMED_OUT", AutoRoutine.Result.TIMED_OUT, routine.result());
-        System.out.println("Final state on shot timeout: " + routine.state());
-        System.out.println("=======================================\n");
+        follower.busy = false;
+        routine.update();
+        assertEquals(AutoRoutine.Result.TIMED_OUT, routine.result());
     }
 
     @Test
@@ -213,8 +244,25 @@ public class ThreeTipRoutineTest {
         Robot mockRobot = createMockRobot();
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(true);
 
-        AutoRoutine routine = new ThreeTipRoutine(
-                new AutoContext(closeEntry.config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get), false);
+        AutoMenu menu = new AutoMenu(AutoCatalog.ENTRIES);
+        menu.move(1); // Red
+        menu.enter();
+        menu.enter(); // Audience
+        menu.move(-1); // Three Tip
+        assertFalse(menu.isRoutineConfirmed());
+        menu.adjustWait(1);
+        menu.enter();
+        assertEquals(closeEntry, menu.selected());
+        assertEquals(4, menu.selectedConfig().partnerWaitSeconds);
+        assertFalse(menu.selectedConfig().hasHiveWait());
+        menu.adjustWait(1);
+        menu.move(1);
+        assertFalse(menu.isRoutineConfirmed());
+        menu.adjustWait(1);
+        assertEquals(5, menu.selectedConfig().partnerWaitSeconds);
+
+        AutoRoutine routine = menu.selected().create(
+                new AutoContext(menu.selectedConfig(), follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
 
         // Mock shoot as immediately succeeded so we quickly reach TO_GARDEN
         Action instantShoot = mock(Action.class);
@@ -241,6 +289,14 @@ public class ThreeTipRoutineTest {
         assertTrue("Routine should recover into garden alliance/hive wait",
                 routine.state().contains("Garden: Alliance"));
 
+        setElapsedSeconds(routine, "allianceTimer", 4.5);
+        routine.update();
+        assertTrue(routine.state().contains("Garden: Alliance"));
+
+        setElapsedSeconds(routine, "allianceTimer", 5.1);
+        routine.update();
+        assertTrue(routine.state().contains("Shoot Garden"));
+
         System.out.println("State after path stall recovery: " + routine.state());
         routine.stop();
         System.out.println("=========================================\n");
@@ -249,6 +305,7 @@ public class ThreeTipRoutineTest {
     public void testCloseSide_AllScenariosMatrix() throws Exception {
         System.out.println("=== RUNNING CLOSE 3-TIP SCENARIO MATRIX (8 Permutations) ===");
         runStateMatrix(closeEntry.config);
+        runStateMatrix(blueCounterpart(closeEntry).config);
         System.out.println("==============================================================\n");
     }
 
@@ -256,6 +313,7 @@ public class ThreeTipRoutineTest {
     public void testFarSide_AllScenariosMatrix() throws Exception {
         System.out.println("=== RUNNING FAR 3-TIP SCENARIO MATRIX (8 Permutations) ===");
         runStateMatrix(farEntry.config);
+        runStateMatrix(blueCounterpart(farEntry).config);
         System.out.println("============================================================\n");
     }
 
@@ -277,12 +335,14 @@ public class ThreeTipRoutineTest {
     }
 
     private void simulateScenario(AutoConfig config, String label, boolean vis, boolean path, boolean shot) throws Exception {
+        follower.pose = config.startPose;
         // Use deep stubs so nested calls like mockRobot.intake.ramp.setRampDown() don't return null and crash
         Robot mockRobot = createMockRobot();
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(vis);
 
         AutoRoutine routine = new ThreeTipRoutine(
-                new AutoContext(config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get), true);
+                new AutoContext(config.withMaxHiveWaitSeconds(5), follower, mockRobot,
+                        AutoContext.Mode.COMPETITION, aDown::get));
 
         routine.start();
 
@@ -296,7 +356,7 @@ public class ThreeTipRoutineTest {
         when(mockPath.result()).thenReturn(path ? Action.Result.SUCCEEDED : Action.Result.TIMED_OUT);
         when(mockPath.isFinished()).thenReturn(true);
 
-        if (config.startSide == StartSide.REAR) {
+        if (config.redRouteSide() == StartSide.REAR) {
             setField(routine, "farRearFlowerApproach", mockPath);
         }
         setField(routine, "gardenApproach", mockPath);
@@ -338,7 +398,8 @@ public class ThreeTipRoutineTest {
             }
             if (currentState.equals("TURN_TO_SIDE_FLOWER")) {
                 // Fulfill atTurnTarget requirement
-                Pose target = FieldPoses.ThreeTip.AUDIENCE_FLOWER_FACING_WALL;
+                Pose target = FieldPoses.forAlliance(FieldPoses.ThreeTip.AUDIENCE_FLOWER_FACING_WALL,
+                        config.alliance);
                 follower.hold(new Pose(0, 0, target.heading()));
             }
 
@@ -349,10 +410,73 @@ public class ThreeTipRoutineTest {
         // 4. Assert and Print
         AutoRoutine.Result expectedResult = shot ? AutoRoutine.Result.SUCCEEDED : AutoRoutine.Result.TIMED_OUT;
         assertEquals("Routine should complete correctly based on shot success", expectedResult, routine.result());
+        Cell preloadCell = config.startSide == StartSide.REAR ? Cell.FAR : Cell.CLOSE;
+        verify(mockRobot.outtake).enableShooting(config.alliance, preloadCell);
+        verify(mockRobot.outtake, never()).setTargetCell(preloadCell);
+        if (config.redRouteSide() == StartSide.REAR && shot) {
+            verify(mockRobot.outtake).setTargetCell(preloadCell.opposite());
+        } else {
+            verify(mockRobot.outtake, never()).setTargetCell(preloadCell.opposite());
+        }
 
         System.out.println("Scenario " + label + " -> " + routine.result());
         System.out.println("  Flow: " + String.join(" -> ", flow));
         System.out.println();
+    }
+
+    @Test public void blueScoringPathsRotateRedGeometryAndHeadings() {
+        for (AutoCatalog.Entry red : AutoCatalog.ENTRIES) {
+            if (red.config.alliance != Alliance.RED || !red.requiresRobot) continue;
+            List<Path> redPaths = runPathTest(red);
+            List<Path> bluePaths = runPathTest(blueCounterpart(red));
+            assertFalse(redPaths.isEmpty());
+            assertEquals(redPaths.size(), bluePaths.size());
+            if (red.config.name.equals("Two Tip Plus")) {
+                assertEquals(6, redPaths.size());
+                assertEquals(0, FieldPoses.ThreeTip.SIDE_FLOWER.distance(redPaths.get(3).endPose()), 1e-6);
+                assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(4).endPose()), 1e-6);
+                Pose park = redPaths.get(5).endPose();
+                assertEquals(12, park.x(), 1e-6);
+                assertEquals(116, park.y(), 1e-6);
+            }
+            for (int i = 0; i < redPaths.size(); i++) {
+                for (int sample = 0; sample <= 20; sample++) {
+                    double t = sample / 20.0;
+                    Path redPath = redPaths.get(i);
+                    Path bluePath = bluePaths.get(i);
+                    Pose expected = FieldPoses.rotateForOppositeAlliance(redPath.get(t));
+                    String message = red.config.selectionLabel() + ", path " + i + " at t=" + t;
+                    assertEquals(message, 0, expected.distance(bluePath.get(t)), 1e-6);
+                    double headingError = bluePath.heading(t) - redPath.heading(t) - Math.PI;
+                    assertEquals(message, 0, Math.IEEEremainder(headingError, 2 * Math.PI), 1e-6);
+                }
+            }
+        }
+    }
+
+    private List<Path> runPathTest(AutoCatalog.Entry entry) {
+        follower.paths.clear();
+        follower.pose = entry.config.startPose;
+        follower.busy = false;
+        aDown.set(false);
+        AutoRoutine routine = entry.create(new AutoContext(entry.config, follower, null,
+                AutoContext.Mode.PATH_TEST, aDown::get));
+        routine.start();
+        for (int step = 0; step < 40 && !routine.isFinished(); step++) {
+            follower.busy = false;
+            updateWithButton(routine, false);
+            updateWithButton(routine, true);
+        }
+        assertEquals(entry.config.selectionLabel(), AutoRoutine.Result.SUCCEEDED, routine.result());
+        return new ArrayList<>(follower.paths);
+    }
+
+    private static AutoCatalog.Entry blueCounterpart(AutoCatalog.Entry red) {
+        return AutoCatalog.ENTRIES.stream()
+                .filter(entry -> entry.config.alliance == Alliance.BLUE
+                        && entry.config.startSide == red.config.startSide.opposite()
+                        && entry.config.name.equals(red.config.name))
+                .findFirst().orElseThrow(AssertionError::new);
     }
 
     // --- Reflection & Mock Helpers ---
@@ -405,6 +529,13 @@ public class ThreeTipRoutineTest {
                 start.x(), start.y(), Math.toDegrees(start.heading()));
         System.out.printf("  -> End Pose:   X=%.2f, Y=%.2f, Heading=%.2f deg%n",
                 end.x(), end.y(), Math.toDegrees(end.heading()));
+    }
+
+    private static void assertRedPark(Path path) {
+        Pose end = path.endPose();
+        assertEquals(12.0, end.x(), 1e-6);
+        assertEquals(100.0, end.y(), 1e-6);
+        assertEquals(FieldPoses.RED_PARK.heading(), end.heading(), 1e-6);
     }
 
     private void updateWithButton(AutoRoutine routine, boolean pressed) {

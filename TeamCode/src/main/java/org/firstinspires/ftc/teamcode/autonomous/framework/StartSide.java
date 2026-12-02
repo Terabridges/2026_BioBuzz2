@@ -7,4 +7,6 @@ public enum StartSide {
     public final String label;
 
     StartSide(String label) { this.label = label; }
+
+    public StartSide opposite() { return this == AUDIENCE ? REAR : AUDIENCE; }
 }

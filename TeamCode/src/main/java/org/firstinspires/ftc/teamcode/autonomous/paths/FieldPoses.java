@@ -23,12 +23,21 @@ public final class FieldPoses {
     public static final Pose BLUE_AUDIENCE_START = rotateForOppositeAlliance(RED_REAR_START);
     public static final Pose BLUE_REAR_START = rotateForOppositeAlliance(RED_AUDIENCE_START);
 
+    public static final Pose RED_PARK = new Pose(
+            FieldLandmarks.LOADING_ZONE_DEPTH_INCHES + 1.0,
+            FieldLandmarks.RED_LOADING_ZONE_CENTER.y(), Math.PI / 2);
+    public static final Pose BLUE_PARK = rotateForOppositeAlliance(RED_PARK);
+
     public static final Pose AUDIENCE_LEFT_CORNER_START = new Pose(
             RobotGeometry.robotHalfWidth, RobotGeometry.robotHalfLength, Math.toRadians(90));
 
     public static Pose rotateForOppositeAlliance(Pose pose) {
         return new Pose(FieldLandmarks.FIELD_SIZE_INCHES - pose.x(),
                 FieldLandmarks.FIELD_SIZE_INCHES - pose.y(), pose.heading() + Math.PI);
+    }
+
+    public static Pose forAlliance(Pose redPose, Alliance alliance) {
+        return alliance == Alliance.RED ? redPose : rotateForOppositeAlliance(redPose);
     }
 
     public static Pose allianceCorner(Alliance alliance, boolean far) {
@@ -59,7 +68,10 @@ public final class FieldPoses {
         public static final Pose REAR_FLOWER_FACING_WALL = REAR_FLOWER_LINEUP.withHeading(Math.PI / 2);
         public static final Pose REAR_FLOWER_INTAKE = DEGREES.of(
                 REAR_FLOWER_ANCHOR.x(), REAR_FLOWER_ANCHOR.y() - 16.125, 90);
-        public static final Pose PARK = DEGREES.of(16, 114.5, 90);
+
+        // Keep the side Flower trip outside the Hive frame and approach the Flower facing the wall.
+        public static final Pose SIDE_FLOWER_CONTROL =
+                new Pose(26, FieldLandmarks.FLOWER_PARK_LEFT_WALL_ANCHOR.y());
 
         // --- Far Points ---
         public static final Pose FAR_PRELOAD_TO_REAR_FLOWER = DEGREES.of(46.4991, 131.2623, 90);
@@ -71,7 +83,6 @@ public final class FieldPoses {
         public static final Pose FAR_SEGMENT_2_START = DEGREES.of(46.4991, 131.2623, 90);
         public static final Pose FAR_SEGMENT_2_END = DEGREES.of(46.4991, 131.2623, 90);
 
-        public static final Pose FAR_PARK = DEGREES.of(14.1444, 118.2276, 90);
 
         private TwoTip() {}
     }
@@ -95,8 +106,7 @@ public final class FieldPoses {
                 REAR_FLOWER_ANCHOR.x(), REAR_FLOWER_ANCHOR.y() - 25.0, -159.3045);
         public static final Pose REAR_FLOWER_FACING_WALL = REAR_FLOWER_LINEUP.withHeading(Math.PI / 2);
 
-        public static final Pose GARDEN = DEGREES.of(8.5, 8.0, 270);
-        public static final Pose GARDEN_CONTROL = DEGREES.of(19.5, 21.0, 0);
+        public static final Pose GARDEN = TwoTip.GARDEN;
 
         public static final Pose GARDEN_TO_SIDE_FLOWER_CONTROL = DEGREES.of(45.0348, 49.113, 0);
         public static final Pose SIDE_FLOWER = DEGREES.of(10.3843, 46.4092, 180);
@@ -109,7 +119,6 @@ public final class FieldPoses {
         public static final Pose FLOWER_SEGMENT_3_END = DEGREES.of(10.3843, 46.4092, 180);
 
         public static final Pose SIDE_FLOWER_TO_SHOOT = DEGREES.of(39.9462, 17.3904, 180);
-        public static final Pose PARK = DEGREES.of(11.0556, 89.3208, 180);
 
         // ==========================================
         // -------------- FAR POSES (Rear) ----------
@@ -142,7 +151,6 @@ public final class FieldPoses {
         public static final Pose FAR_SIDE_FLOWER_SEG3_END = DEGREES.of(12.2113, 47.1188, 180);
 
         public static final Pose FAR_SIDE_FLOWER_TO_SHOOT = DEGREES.of(37.8136, 23.7782, 180);
-        public static final Pose FAR_PARK = DEGREES.of(11.4403, 89.2764, 180);
 
 
         public static final Pose AUDIENCE_FLOWER_LINEUP = DEGREES.of(

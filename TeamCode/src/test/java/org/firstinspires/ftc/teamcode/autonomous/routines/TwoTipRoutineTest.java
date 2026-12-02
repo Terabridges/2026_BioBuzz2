@@ -21,6 +21,7 @@ import org.junit.Test;
 
 public class TwoTipRoutineTest {
     private final AutoCatalog.Entry entry = AutoCatalog.ENTRIES.stream()
+            .filter(candidate -> candidate.config.alliance == Alliance.RED)
             .filter(candidate -> candidate.config.name.equals("Two Tip"))
             .findFirst().orElseThrow(AssertionError::new);
     private final TestFollower follower = new TestFollower();
@@ -46,10 +47,13 @@ public class TwoTipRoutineTest {
         assertEquals(AutoRoutine.Result.SUCCEEDED, routine.result());
 
         assertFlowerPose(follower.paths.get(1).endPose(), 119, -159.3045);
-        assertFlowerPose(follower.pose(), 119, 90);
         assertFlowerPose(follower.paths.get(2).get(0), 119, 90);
         assertFlowerPose(follower.paths.get(2).endPose(), 127.875, 90);
         assertFlowerPose(follower.paths.get(3).get(0), 127.875, 90);
+        Pose park = follower.paths.get(3).endPose();
+        assertEquals(12.0, park.x(), 1e-6);
+        assertEquals(116.0, park.y(), 1e-6);
+        assertEquals(FieldPoses.RED_PARK.heading(), park.heading(), 1e-6);
     }
 
     @Test public void pathTestWaitsForFreshPressAndDiscardsPressesDuringMovement() {
@@ -104,7 +108,11 @@ public class TwoTipRoutineTest {
             super(null, (Drivetrain) Proxy.newProxyInstance(Drivetrain.class.getClassLoader(),
                     new Class<?>[] {Drivetrain.class}, (proxy, method, args) -> null), null);
         }
-        @Override public void follow(Path path) { paths.add(path); busy = true; }
+        @Override public void follow(Path path) {
+            paths.add(path);
+            busy = true;
+            pose = path.endPose();
+        }
         @Override public void hold(Pose pose) { turnCommands++; this.pose = pose; }
         @Override public Pose pose() { return pose; }
         @Override public boolean isBusy() { return busy; }
