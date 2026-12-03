@@ -22,6 +22,11 @@ public final class ShootAction implements Action {
     private Result result = Result.READY;
 
     public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed, double timeoutSeconds) {
+        this(outtake, intake, feedingAllowed, timeoutSeconds, false);
+    }
+
+    public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
+                       double timeoutSeconds, boolean skipEmptyBatch) {
         if (!Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Shooting requires a positive, finite timeout");
         }
@@ -31,13 +36,14 @@ public final class ShootAction implements Action {
         this.timeoutSeconds = timeoutSeconds;
         machine = new StateMachineBuilder()
                 .state(Phase.WAITING_FOR_FEED)
-                .transition(() -> outtake.isAutomaticFiring() && !hasBalls(), Phase.CONFIRMING_EMPTY,
+                .transition(() -> (skipEmptyBatch || outtake.isAutomaticFiring()) && !hasBalls(),
+                        Phase.CONFIRMING_EMPTY,
                         emptyTimer::reset)
                 .transition(outtake::isAutomaticFiring, Phase.FEEDING)
                 .state(Phase.FEEDING)
                 .transition(() -> !hasBalls(), Phase.CONFIRMING_EMPTY, emptyTimer::reset)
                 .state(Phase.CONFIRMING_EMPTY)
-                .transition(this::hasBalls, Phase.FEEDING)
+                .transition(this::hasBalls, skipEmptyBatch ? Phase.WAITING_FOR_FEED : Phase.FEEDING)
                 .transition(() -> emptyTimer.seconds() >= EMPTY_CONFIRM_SECONDS, Phase.DONE)
                 .state(Phase.DONE)
                 .build();

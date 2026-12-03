@@ -267,6 +267,22 @@ public class MechanismLifecycleTest {
         assertEquals(closedPosition, servoPositions.get("blocker"), 0);
     }
 
+    @Test public void optionalEmptyShotFinishesWithoutStartingTheFeed() throws InterruptedException {
+        Intake intake = new Intake(map);
+        intake.init();
+        Outtake outtake = preparedOuttake();
+        ShootAction shot = new ShootAction(outtake, intake, () -> true, 5, true);
+        shot.start();
+        shot.update();
+        assertEquals(Action.Result.RUNNING, shot.result());
+
+        Thread.sleep(225);
+        shot.update();
+        assertEquals(Action.Result.SUCCEEDED, shot.result());
+        assertFalse(outtake.isFiring());
+        assertTrue(outtake.isFlywheelEnabled());
+    }
+
     @Test public void shootingFinishesAfterConfirmedEmptyAndKeepsSpinupEnabled() throws InterruptedException {
         Intake intake = new Intake(map);
         intake.init();

@@ -2,15 +2,19 @@ package org.firstinspires.ftc.teamcode.autonomous.routines;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.pedropathing.drivetrain.Drivetrain;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoCatalog;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
@@ -79,6 +83,48 @@ public class TwoTipRoutineTest {
         updateWithButton(routine, false);
         updateWithButton(routine, true);
         assertEquals(2, follower.paths.size());
+    }
+
+    @Test public void twoTipPlusVisitsSideFlowerEvenIfRearFlowerShotTimesOut() throws Exception {
+        AutoCatalog.Entry plus = AutoCatalog.ENTRIES.stream()
+                .filter(candidate -> candidate.config.alliance == Alliance.RED
+                        && candidate.config.name.equals("Two Tip Plus"))
+                .findFirst().orElseThrow(AssertionError::new);
+        AutoRoutine routine = plus.create(new AutoContext(plus.config, follower, null,
+                AutoContext.Mode.PATH_TEST, aDown::get));
+        routine.start();
+        for (int step = 0; step < 20 && !routine.state().equals("Press A for Side Flower"); step++) {
+            follower.busy = false;
+            updateWithButton(routine, !aDown.get());
+        }
+        assertEquals("Press A for Side Flower", routine.state());
+        assertEquals(3, follower.paths.size());
+
+        Action flowerShot = mock(Action.class);
+        when(flowerShot.result()).thenReturn(Action.Result.TIMED_OUT);
+        Field shotField = TwoTipRoutine.class.getDeclaredField("flowerShot");
+        shotField.setAccessible(true);
+        shotField.set(routine, flowerShot);
+        updateWithButton(routine, false);
+        updateWithButton(routine, false);
+        assertEquals(4, follower.paths.size());
+        Pose lineup = follower.paths.get(3).endPose();
+        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.y(), lineup.y(), 1e-6);
+        assertEquals(26, lineup.x(), 1e-6);
+
+        // Reach the lineup, then simulate the approach ending before the robot moved.
+        follower.busy = false;
+        updateWithButton(routine, false);
+        updateWithButton(routine, true);
+        updateWithButton(routine, false);
+        assertEquals(5, follower.paths.size());
+        follower.pose = lineup;
+        follower.busy = false;
+        updateWithButton(routine, false);
+        updateWithButton(routine, false);
+        assertEquals(6, follower.paths.size());
+        assertEquals(FieldPoses.RED_PARK.x(), follower.paths.get(5).endPose().x(), 1e-6);
+        assertTrue(routine.state().contains("Side Flower was out of reach"));
     }
 
     private static void assertFlowerPose(Pose pose, double y, double headingDegrees) {

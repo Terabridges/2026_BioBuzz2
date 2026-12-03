@@ -432,10 +432,11 @@ public class ThreeTipRoutineTest {
             assertFalse(redPaths.isEmpty());
             assertEquals(redPaths.size(), bluePaths.size());
             if (red.config.name.equals("Two Tip Plus")) {
-                assertEquals(6, redPaths.size());
-                assertEquals(0, FieldPoses.ThreeTip.SIDE_FLOWER.distance(redPaths.get(3).endPose()), 1e-6);
-                assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(4).endPose()), 1e-6);
-                Pose park = redPaths.get(5).endPose();
+                assertEquals(7, redPaths.size());
+                assertEquals(26, redPaths.get(3).endPose().x(), 1e-6);
+                assertEquals(0, FieldPoses.ThreeTip.SIDE_FLOWER.distance(redPaths.get(4).endPose()), 1e-6);
+                assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(5).endPose()), 1e-6);
+                Pose park = redPaths.get(6).endPose();
                 assertEquals(12, park.x(), 1e-6);
                 assertEquals(116, park.y(), 1e-6);
             }

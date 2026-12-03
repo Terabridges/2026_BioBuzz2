@@ -68,10 +68,8 @@ public final class FieldPoses {
         public static final Pose REAR_FLOWER_FACING_WALL = REAR_FLOWER_LINEUP.withHeading(Math.PI / 2);
         public static final Pose REAR_FLOWER_INTAKE = DEGREES.of(
                 REAR_FLOWER_ANCHOR.x(), REAR_FLOWER_ANCHOR.y() - 16.125, 90);
-
-        // Keep the side Flower trip outside the Hive frame and approach the Flower facing the wall.
-        public static final Pose SIDE_FLOWER_CONTROL =
-                new Pose(26, FieldLandmarks.FLOWER_PARK_LEFT_WALL_ANCHOR.y());
+        public static final Pose SIDE_FLOWER_TRANSIT_CONTROL =
+                new Pose(32, FieldLandmarks.FLOWER_PARK_LEFT_WALL_ANCHOR.y());
 
         // --- Far Points ---
         public static final Pose FAR_PRELOAD_TO_REAR_FLOWER = DEGREES.of(46.4991, 131.2623, 90);

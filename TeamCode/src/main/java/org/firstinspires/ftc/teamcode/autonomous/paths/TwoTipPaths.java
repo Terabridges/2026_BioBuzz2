@@ -46,18 +46,28 @@ public final class TwoTipPaths {
                 .linear(startPose, point.apply(TwoTip.GARDEN));
     }
 
-    public static Path rearFlowerToSideFlower(Alliance alliance) {
-        Pose start = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_INTAKE, alliance);
-        Pose end = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
+    private static Pose sideFlowerLineup(Alliance alliance) {
+        Pose flower = FieldPoses.ThreeTip.SIDE_FLOWER;
+        return FieldPoses.forAlliance(new Pose(26, flower.y(), flower.heading()), alliance);
+    }
+
+    public static Path rearFlowerToSideFlowerLineup(Pose start, Alliance alliance) {
+        Pose end = sideFlowerLineup(alliance);
         return Paths.curve(start, FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance),
-                        FieldPoses.forAlliance(TwoTip.SIDE_FLOWER_CONTROL, alliance), end)
+                        FieldPoses.forAlliance(TwoTip.SIDE_FLOWER_TRANSIT_CONTROL, alliance), end)
                 .linear(start, end);
     }
 
-    public static Path sideFlowerToFarShot(Alliance alliance) {
-        Pose start = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
+    public static Path sideFlowerApproach(Alliance alliance) {
+        Pose start = sideFlowerLineup(alliance);
+        Pose end = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
+        return Paths.line(start, end).constant(end)
+                .with(Constants.foresightConfig.maxPathSpeed.at(0.5));
+    }
+
+    public static Path sideFlowerToFarShot(Pose start, Alliance alliance) {
         Pose end = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance);
-        return Paths.curve(start, FieldPoses.forAlliance(TwoTip.SIDE_FLOWER_CONTROL, alliance),
+        return Paths.curve(start, sideFlowerLineup(alliance),
                         FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance), end)
                 .linear(start, end);
     }
