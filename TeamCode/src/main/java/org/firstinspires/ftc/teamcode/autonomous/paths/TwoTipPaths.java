@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 /** Driving legs for both Two Tip routes, defined from Red reference poses. */
 public final class TwoTipPaths {
     private static final double FLOWER_APPROACH_MAX_SPEED = 0.3;
+    private static final double FLOWER_BACKUP_INCHES = 2.0;
 
     // --- Close Paths ---
     public final Path startToGarden;
@@ -62,6 +63,14 @@ public final class TwoTipPaths {
     public static Path sideFlowerApproach(Pose start, Alliance alliance) {
         Pose end = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
         return Paths.line(start, end).constant(end)
+                .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
+    }
+
+    public static Path backUpForFlowerShot(Pose start) {
+        double heading = start.heading();
+        Pose end = new Pose(start.x() - FLOWER_BACKUP_INCHES * Math.cos(heading),
+                start.y() - FLOWER_BACKUP_INCHES * Math.sin(heading), heading);
+        return Paths.line(start, end).constant(heading)
                 .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
     }
 

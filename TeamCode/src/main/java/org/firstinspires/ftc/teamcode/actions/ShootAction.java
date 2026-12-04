@@ -19,7 +19,7 @@ public final class ShootAction implements Action {
     private final Intake intake;
     private final BooleanSupplier feedingAllowed;
     private final double timeoutSeconds;
-    private final boolean afterPath;
+    private final BooleanSupplier usePostPathDelay;
     private final ElapsedTime timer = new ElapsedTime();
     private final ElapsedTime emptyTimer = new ElapsedTime();
     private final StateMachine machine;
@@ -32,16 +32,21 @@ public final class ShootAction implements Action {
 
     public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                        double timeoutSeconds, boolean skipEmptyBatch) {
-        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, false);
+        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, () -> false);
     }
 
     public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
                                         boolean skipEmptyBatch) {
-        return new ShootAction(outtake, intake, () -> true, timeoutSeconds, skipEmptyBatch, true);
+        return afterPath(outtake, intake, timeoutSeconds, skipEmptyBatch, () -> true);
+    }
+
+    public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
+                                        boolean skipEmptyBatch, BooleanSupplier usePostPathDelay) {
+        return new ShootAction(outtake, intake, () -> true, timeoutSeconds, skipEmptyBatch, usePostPathDelay);
     }
 
     private ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
-                        double timeoutSeconds, boolean skipEmptyBatch, boolean afterPath) {
+                        double timeoutSeconds, boolean skipEmptyBatch, BooleanSupplier usePostPathDelay) {
         if (!Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Shooting requires a positive, finite timeout");
         }
@@ -49,7 +54,7 @@ public final class ShootAction implements Action {
         this.intake = intake;
         this.feedingAllowed = feedingAllowed;
         this.timeoutSeconds = timeoutSeconds;
-        this.afterPath = afterPath;
+        this.usePostPathDelay = usePostPathDelay;
         machine = new StateMachineBuilder()
                 .state(Phase.WAITING_FOR_FEED)
                 .transition(() -> (skipEmptyBatch || outtake.isAutomaticFiring()) && !hasBalls(),
@@ -69,7 +74,8 @@ public final class ShootAction implements Action {
 
     @Override public void start() {
         double configuredDelay = postPathDelaySeconds;
-        delaySeconds = afterPath && Double.isFinite(configuredDelay) ? Math.max(0, configuredDelay) : 0;
+        delaySeconds = usePostPathDelay.getAsBoolean() && Double.isFinite(configuredDelay)
+                ? Math.max(0, configuredDelay) : 0;
         timer.reset();
         machine.setState(Phase.WAITING_FOR_FEED);
         machine.start();

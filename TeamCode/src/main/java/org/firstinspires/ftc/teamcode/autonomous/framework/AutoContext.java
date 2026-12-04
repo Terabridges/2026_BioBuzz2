@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 
@@ -48,6 +49,11 @@ public final class AutoContext {
     /** Issue a single subsystem command in competition, skipping hardware in path tests. */
     public void runMechanism(Consumer<Robot> command) {
         if (mode == Mode.COMPETITION) command.accept(requireRobot());
+    }
+
+    /** Read a mechanism condition in competition. Path tests leave sensor-driven branches inactive. */
+    public boolean testMechanism(Predicate<Robot> condition) {
+        return mode == Mode.COMPETITION && condition.test(requireRobot());
     }
 
     /**

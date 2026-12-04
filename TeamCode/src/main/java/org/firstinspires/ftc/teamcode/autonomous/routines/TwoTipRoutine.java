@@ -25,6 +25,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private static final double GARDEN_SHIMMY_SECONDS = 1.5;
     private static final double FLOWER_WAIT_SECONDS = 1.0;
     private static final double FLOWER_SHIMMY_SECONDS = 1.25;
+    private static final double REAR_FLOWER_RECOVERY_INTAKE_SECONDS = 0.6;
     private static final double SHIMMY_STEP_SECONDS = 0.25;
     private static final double GARDEN_SHIMMY_INCHES = 2.0;
     private static final double FLOWER_SHIMMY_INCHES = 1.0;
@@ -44,6 +45,9 @@ public final class TwoTipRoutine implements AutoRoutine {
 
         // Shared / Far States
         TO_FLOWER_INTAKE("Approach rear Flower"),
+        CHECK_REAR_FLOWER_LOAD("Check end-wall Flower load"),
+        BACK_UP_FOR_REAR_FLOWER_SHOT("Back up before end-wall Flower shot"),
+        COLLECT_AFTER_REAR_FLOWER_BACKUP("Keep intaking after end-wall Flower backup"),
         SHOOT_FLOWER("Shoot rear Flower collection"),
         TO_SIDE_FLOWER("Drive to side Flower lineup"),
         LOWER_SIDE_RAMP("Lower ramp for side Flower"),
@@ -82,6 +86,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private boolean previousAdvance;
     private boolean advancePressed;
     private boolean waitingForAdvance;
+    private boolean rearFlowerRecovered;
     private State timedOutShot;
     private boolean sideFlowerLineupMissed;
     private double sideFlowerLineupError;
@@ -117,7 +122,8 @@ public final class TwoTipRoutine implements AutoRoutine {
         }
 
         preloadShot = context.mechanismAction(robot -> new ShootAction(robot.outtake, robot.intake, () -> true, 5.0));
-        shoot = context.mechanismAction(robot -> ShootAction.afterPath(robot.outtake, robot.intake, 5.0, false));
+        shoot = context.mechanismAction(robot -> ShootAction.afterPath(robot.outtake, robot.intake,
+                5.0, false, () -> !rearFlowerRecovered));
         sideFlowerShot = collectSideFlower ? context.mechanismAction(robot ->
                 ShootAction.afterPath(robot.outtake, robot.intake, 5.0, true)) : null;
         flowerCollect = context.mechanismAction(robot ->
@@ -184,7 +190,29 @@ public final class TwoTipRoutine implements AutoRoutine {
                 // ==========================================
                 .state(State.TO_FLOWER_INTAKE)
                 .loop(flowerApproach::update)
-                .transition(() -> canFinishFlowerGrab(flowerApproach), State.SHOOT_FLOWER, shoot::start)
+                .transition(() -> canFinishFlowerGrab(flowerApproach),
+                        isClose ? State.CHECK_REAR_FLOWER_LOAD : State.SHOOT_FLOWER, () -> {
+                            if (!isClose) {
+                                shoot.start();
+                            } else if (flowerCollect.result() == Action.Result.TIMED_OUT) {
+                                context.runMechanism(robot -> robot.intake.collect());
+                            }
+                        })
+                .state(State.CHECK_REAR_FLOWER_LOAD)
+                .transition(() -> flowerCollect.result() == Action.Result.TIMED_OUT
+                                && context.testMechanism(robot -> !robot.intake.spinner.isFull()),
+                        State.BACK_UP_FOR_REAR_FLOWER_SHOT,
+                        () -> follower.follow(TwoTipPaths.backUpForFlowerShot(follower.pose())))
+                .transition(() -> true, State.SHOOT_FLOWER, this::startRearFlowerShot)
+                .state(State.BACK_UP_FOR_REAR_FLOWER_SHOT)
+                .transition(this::canAdvanceAfterDrive, State.COLLECT_AFTER_REAR_FLOWER_BACKUP,
+                        collectionTimer::reset)
+                .state(State.COLLECT_AFTER_REAR_FLOWER_BACKUP)
+                .transition(() -> collectionTimer.seconds() >= REAR_FLOWER_RECOVERY_INTAKE_SECONDS,
+                        State.SHOOT_FLOWER, () -> {
+                            rearFlowerRecovered = true;
+                            startRearFlowerShot();
+                        })
                 .state(State.SHOOT_FLOWER)
                 .loop(shoot::update)
                 .transition(this::shotTimedOut,
@@ -249,6 +277,11 @@ public final class TwoTipRoutine implements AutoRoutine {
 
     private boolean shotComplete() { return shoot.result() == Action.Result.SUCCEEDED; }
     private boolean shotTimedOut() { return shoot.result() == Action.Result.TIMED_OUT; }
+
+    private void startRearFlowerShot() {
+        context.runMechanism(robot -> robot.intake.stopCollecting());
+        shoot.start();
+    }
 
     private void prepareFlowerGrab() {
         flowerRamp.lower();
@@ -326,6 +359,7 @@ public final class TwoTipRoutine implements AutoRoutine {
         previousAdvance = context.pathTestAdvanceDown();
         advancePressed = false;
         waitingForAdvance = false;
+        rearFlowerRecovered = false;
         shimmyCenter = null;
         timedOutShot = null;
         sideFlowerLineupMissed = false;

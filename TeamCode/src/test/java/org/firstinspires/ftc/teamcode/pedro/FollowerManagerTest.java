@@ -18,6 +18,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.psilynx.psikit.ftc.HardwareMapWrapper;
 
 /** Critical ownership tests; all followers and motors are simulated on the computer. */
 public class FollowerManagerTest {
@@ -107,6 +108,20 @@ public class FollowerManagerTest {
         assertFalse(manager.resumedFromAuto());
         assertFalse(manager.allianceFromAuto().isPresent());
         assertSame(fresh, manager.follower());
+    }
+
+    @Test public void loggingWrapperKeepsTheHandoffForTheSameRobot() {
+        HardwareMap map = new HardwareMap(null, null);
+        TestFollower follower = new TestFollower();
+        new FollowerManager(map, follower).handoffToTeleOp(Alliance.BLUE);
+
+        FollowerManager teleop = FollowerManager.forTeleOp(new HardwareMapWrapper(map), () -> {
+            throw new AssertionError("PsiKit wrapping the hardware map should retain the follower");
+        });
+
+        assertTrue(teleop.resumedFromAuto());
+        assertEquals(Alliance.BLUE, teleop.allianceFromAuto().orElse(null));
+        assertSame(follower, teleop.follower());
     }
 
     @Test(expected = IllegalStateException.class)

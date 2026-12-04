@@ -43,7 +43,7 @@ import java.util.List;
  *   D-pad down  switch target Cell (close / far)     OuttakeControl
  * Gamepad 2
  *   Start     switch alliance (red / blue), in INIT or during the match   here
- *   X / A     in INIT: start corner close / far (used when no auto ran first)   here
+ *   X / A     in INIT: select a close / far start corner, overriding an inherited pose   here
  *             during the match: reset the pose to the close / far corner, clear the shot offsets
  *   Y         recalibrate the Pinpoint gyro (drive held still 0.5 s)          here
  *   D-pad, bumpers, B    shot offsets                OuttakeControl
@@ -85,6 +85,7 @@ public class MainTeleOp extends OpMode {
 
     private static Alliance alliance = Alliance.RED;
     private static boolean startFar = false; // Start corner picked in INIT; remembered like the alliance
+    private boolean startCornerOverridden;
     private long imuCalibratingUntil;
 
     private final EdgeDetector switchAlliance = new EdgeDetector(this::switchAlliance);
@@ -92,14 +93,18 @@ public class MainTeleOp extends OpMode {
     private final EdgeDetector resetFar = new EdgeDetector(() -> resetToCorner(true));
     private final EdgeDetector recalibrateImu = new EdgeDetector(this::recalibrateImu);
     // INIT only, separate from the reset detectors so a button held through Start doesn't also reset the pose
-    private final EdgeDetector pickClose = new EdgeDetector(() -> startFar = false);
-    private final EdgeDetector pickFar = new EdgeDetector(() -> startFar = true);
+    private final EdgeDetector pickClose = new EdgeDetector(() -> pickStartCorner(false));
+    private final EdgeDetector pickFar = new EdgeDetector(() -> pickStartCorner(true));
 
     @Override public void init() {
         bulkCachingInitialization();
         drive = new DriveManager(DRIVE_BACKEND);
         drive.initialize(hardwareMap, true);
         alliance = drive.allianceFromAuto().orElse(alliance);
+        startCornerOverridden = false;
+        switchAlliance.wasPressed = gamepad2.start;
+        pickClose.wasPressed = gamepad2.x;
+        pickFar.wasPressed = gamepad2.a;
 
         robot = new Robot(hardwareMap, telemetry);
         // The pose and velocity are only asked for after Start, once the drive is running
@@ -134,13 +139,17 @@ public class MainTeleOp extends OpMode {
         drive.addTelemetry(telemetry);
         telemetry.addData("Rates", USE_RATES);
         telemetry.addData("Field Centric", START_FIELD_CENTRIC);
-        Pose start = startPose();
-        telemetry.addData("Start corner", "%s %s (gamepad 2 X = close, A = far)", alliance, startFar ? "FAR" : "CLOSE");
-        telemetry.addData("Start pose without auto", "(%.2f, %.2f) %.0f deg",
-                start.x(), start.y(), Math.toDegrees(start.heading()));
-        telemetry.addLine("Without auto, place the robot in the " + (startFar ? "rear" : "audience") + "-"
-                + (alliance == Alliance.BLUE ? "right" : "left") + " corner, back against the "
-                + (startFar ? "rear" : "audience") + " wall");
+        if (useAutoStartPose()) {
+            telemetry.addData("Start pose", "From autonomous (gamepad 2 X = close, A = far to override)");
+        } else {
+            Pose start = startPose();
+            telemetry.addData("Start corner", "%s %s (gamepad 2 X = close, A = far)", alliance, startFar ? "FAR" : "CLOSE");
+            telemetry.addData("Start pose", "(%.2f, %.2f) %.0f deg",
+                    start.x(), start.y(), Math.toDegrees(start.heading()));
+            telemetry.addLine("Place the robot in the " + (startFar ? "rear" : "audience") + "-"
+                    + (alliance == Alliance.BLUE ? "right" : "left") + " corner, back against the "
+                    + (startFar ? "rear" : "audience") + " wall");
+        }
         telemetry.update();
     }
 
@@ -148,7 +157,10 @@ public class MainTeleOp extends OpMode {
         robot.toInit();
         drive.start();
 
-        if (!drive.resumedFromAuto()) drive.follower().setPose(startPose());
+        if (!useAutoStartPose()) drive.follower().setPose(startPose());
+        switchAlliance.wasPressed = gamepad2.start;
+        resetClose.wasPressed = gamepad2.x;
+        resetFar.wasPressed = gamepad2.a;
         driveControl = new DriveControl(drive.drive(), gamepad1, USE_RATES, START_FIELD_CENTRIC);
         driveControl.setFieldCentricFlipped(alliance == Alliance.BLUE);
         previousPanelsIntervalMs = panelsTelemetry.getUpdateInterval();
@@ -275,6 +287,15 @@ public class MainTeleOp extends OpMode {
         if (driveControl != null) driveControl.setFieldCentricFlipped(alliance == Alliance.BLUE); // null before Start
     }
 
+    private void pickStartCorner(boolean far) {
+        startFar = far;
+        startCornerOverridden = true;
+    }
+
+    private boolean useAutoStartPose() {
+        return drive.resumedFromAuto() && !startCornerOverridden;
+    }
+
     private void resetToCorner(boolean far) {
         drive.follower().setPose(FieldPoses.allianceCorner(alliance, far));
         outtakeControl.clearOffsets();
@@ -290,7 +311,7 @@ public class MainTeleOp extends OpMode {
     }
 
     /**
-     * Where a fresh follower starts (no auto before this TeleOp), for the alliance and corner picked in Init.
+     * Pose for the selected alliance and corner when starting fresh or overriding the autonomous pose.
      * Red close is startX/startY/startHeadingDeg. Blue mirrors it across x = 72 (right wall), far mirrors it
      * across y = 72 (rear wall, facing the audience), so all four match FieldPoses.allianceCorner with the
      * default values. Before 2026-12-02 every alliance and corner got red close, so the turret aimed from the

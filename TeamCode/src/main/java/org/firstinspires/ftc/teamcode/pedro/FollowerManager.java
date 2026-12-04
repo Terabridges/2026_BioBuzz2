@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.psilynx.psikit.ftc.HardwareMapWrapper;
 
 /**
  * One owner per OpMode; only this manager updates/stops its follower.
@@ -55,9 +56,20 @@ public final class FollowerManager {
     static synchronized FollowerManager forTeleOp(HardwareMap map, Supplier<Follower> fresh) {
         Handoff saved = pending;
         pending = null; // Taking a handoff transfers ownership exactly once.
-        boolean resume = saved != null && saved.map == map;
-        if (resume) restoreMotorSettings(map, saved.follower);
+        HardwareMap backingMap = backingMap(map);
+        boolean resume = saved != null && saved.map == backingMap;
+        if (resume) restoreMotorSettings(backingMap, saved.follower);
         return new FollowerManager(map, resume ? saved.follower : fresh.get(), resume ? saved.alliance : null);
+    }
+
+    private static HardwareMap backingMap(HardwareMap map) {
+        // PsiKit can install a different wrapper for each OpMode around the same SDK map.
+        while (map instanceof HardwareMapWrapper) {
+            HardwareMap wrapped = ((HardwareMapWrapper) map).getHardwareMap();
+            if (wrapped == null) break;
+            map = wrapped;
+        }
+        return map;
     }
 
     private static void restoreMotorSettings(HardwareMap map, Follower follower) {
@@ -118,7 +130,7 @@ public final class FollowerManager {
         Objects.requireNonNull(alliance);
         stop();
         synchronized (FollowerManager.class) {
-            pending = new Handoff(map, follower, alliance);
+            pending = new Handoff(backingMap(map), follower, alliance);
         }
         released = true;
     }
