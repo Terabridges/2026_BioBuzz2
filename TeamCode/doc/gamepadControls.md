@@ -3,7 +3,7 @@
 # Booleans
 * A: Toggle ramp
 * X: Toggle Shooting (will auto shoot if in zone)
-* Y: Manual shot, hold (turns the flywheel on, shoots while held once it's at speed, stops when let go. Ignores zone, turret and ball count)
+* Y: Manual shot, hold (turns the flywheel on, starts shooting once it's at speed and the turret is within 40° of the target, then shoots while held, stops when let go. Ignores zone and ball count)
 * B: Toggle flywheel
 * Down: Switch target Cell (close / far, starts on close). Auto shoot only fires from the target Cell's zone
 * Left:
@@ -29,8 +29,8 @@
 # GAMEPAD 2
 
 # Booleans
-* A: Reset pose, far corner (our side wall, back against the rear wall, facing the audience), and clear offsets
-* X: Reset pose, close corner (our side wall, back against the audience wall, facing away from the audience), and clear offsets
+* A: In INIT: start in the far corner (used when no auto ran first). During the match: reset pose, far corner (our side wall, back against the rear wall, facing the audience), and clear offsets
+* X: In INIT: start in the close corner (the default). During the match: reset pose, close corner (our side wall, back against the audience wall, facing away from the audience), and clear offsets
 * Y: Recalibrate the Pinpoint gyro (robot held still 0.5 s; press with X or A in the corner to fix heading too)
 * B: clear offsets
 * Down: offset hood down

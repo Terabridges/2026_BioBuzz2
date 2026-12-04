@@ -10,6 +10,7 @@ import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.config.RobotGeometry;
 import org.firstinspires.ftc.teamcode.control.Control;
@@ -42,7 +43,8 @@ import java.util.List;
  *   D-pad down  switch target Cell (close / far)     OuttakeControl
  * Gamepad 2
  *   Start     switch alliance (red / blue), in INIT or during the match   here
- *   X / A     reset the pose: close / far corner, and clear the shot offsets   here
+ *   X / A     in INIT: start corner close / far (used when no auto ran first)   here
+ *             during the match: reset the pose to the close / far corner, clear the shot offsets
  *   Y         recalibrate the Pinpoint gyro (drive held still 0.5 s)          here
  *   D-pad, bumpers, B    shot offsets                OuttakeControl
  * </pre>
@@ -57,7 +59,8 @@ public class MainTeleOp extends OpMode {
     private static final boolean START_FIELD_CENTRIC = true;
 
     //---------------- Tunable (Panels) ----------------
-    // Fresh follower starts in the audience-left corner with the wall offset on both axes.
+    // Fresh follower starts in the audience-left corner with the wall offset on both axes. These are red close;
+    // the other three corners are mirrors of it (see startPose, 2026-12-02)
     public static double startX = FieldPoses.AUDIENCE_LEFT_CORNER_START.x() + RobotGeometry.wall;
     public static double startY = FieldPoses.AUDIENCE_LEFT_CORNER_START.y() + RobotGeometry.wall;
     public static double startHeadingDeg = Math.toDegrees(FieldPoses.AUDIENCE_LEFT_CORNER_START.heading());
@@ -81,12 +84,16 @@ public class MainTeleOp extends OpMode {
     List<LynxModule> allHubs;
 
     private static Alliance alliance = Alliance.RED;
+    private static boolean startFar = false; // Start corner picked in INIT; remembered like the alliance
     private long imuCalibratingUntil;
 
     private final EdgeDetector switchAlliance = new EdgeDetector(this::switchAlliance);
     private final EdgeDetector resetClose = new EdgeDetector(() -> resetToCorner(false));
     private final EdgeDetector resetFar = new EdgeDetector(() -> resetToCorner(true));
     private final EdgeDetector recalibrateImu = new EdgeDetector(this::recalibrateImu);
+    // INIT only, separate from the reset detectors so a button held through Start doesn't also reset the pose
+    private final EdgeDetector pickClose = new EdgeDetector(() -> startFar = false);
+    private final EdgeDetector pickFar = new EdgeDetector(() -> startFar = true);
 
     @Override public void init() {
         bulkCachingInitialization();
@@ -116,6 +123,8 @@ public class MainTeleOp extends OpMode {
     @Override public void init_loop() {
         updateBulkReads();
         switchAlliance.update(gamepad2.start);
+        pickClose.update(gamepad2.x);
+        pickFar.update(gamepad2.a);
         addInitTelemetry();
     }
 
@@ -124,8 +133,13 @@ public class MainTeleOp extends OpMode {
         drive.addTelemetry(telemetry);
         telemetry.addData("Rates", USE_RATES);
         telemetry.addData("Field Centric", START_FIELD_CENTRIC);
-        telemetry.addData("Start pose without auto", "(%.2f, %.2f) %.0f deg", startX, startY, startHeadingDeg);
-        telemetry.addLine("Without auto, place the robot in the audience-left corner at the heading shown above");
+        Pose start = startPose();
+        telemetry.addData("Start corner", "%s %s (gamepad 2 X = close, A = far)", alliance, startFar ? "FAR" : "CLOSE");
+        telemetry.addData("Start pose without auto", "(%.2f, %.2f) %.0f deg",
+                start.x(), start.y(), Math.toDegrees(start.heading()));
+        telemetry.addLine("Without auto, place the robot in the " + (startFar ? "rear" : "audience") + "-"
+                + (alliance == Alliance.BLUE ? "right" : "left") + " corner, back against the "
+                + (startFar ? "rear" : "audience") + " wall");
         telemetry.update();
     }
 
@@ -133,7 +147,7 @@ public class MainTeleOp extends OpMode {
         robot.toInit();
         drive.start();
 
-        if (!drive.resumedFromAuto()) setPose(startX, startY, startHeadingDeg);
+        if (!drive.resumedFromAuto()) drive.follower().setPose(startPose());
         driveControl = new DriveControl(drive.drive(), gamepad1, USE_RATES, START_FIELD_CENTRIC);
         driveControl.setFieldCentricFlipped(alliance == Alliance.BLUE);
         previousPanelsIntervalMs = panelsTelemetry.getUpdateInterval();
@@ -173,6 +187,7 @@ public class MainTeleOp extends OpMode {
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/OuttakeLog")) {
             robot.outtake.logPsiKitData(); // Turret commanded vs encoder, firing flags
+            logMotion();
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Telemetry")) {
             updateTelemetry(now, previousLoopStartNs);
@@ -226,6 +241,20 @@ public class MainTeleOp extends OpMode {
         }
     }
 
+    /** Robot pose and velocity in the rlog (team frame: inches, in/s, degrees), e.g. to check turret error vs speed. */
+    private void logMotion() {
+        Pose pose = drive.follower().pose();
+        Logger.recordOutput("Robot/X", pose.x());
+        Logger.recordOutput("Robot/Y", pose.y());
+        Logger.recordOutput("Robot/HeadingDeg", Math.toDegrees(pose.heading()));
+        Velocity velocity = drive.follower().velocity();
+        if (velocity == null) return;
+        Logger.recordOutput("Robot/Vx", velocity.vx);
+        Logger.recordOutput("Robot/Vy", velocity.vy);
+        Logger.recordOutput("Robot/Speed", Math.hypot(velocity.vx, velocity.vy));
+        Logger.recordOutput("Robot/TurnRateDeg", Math.toDegrees(velocity.omega));
+    }
+
     private void addVelocityTelemetry(Pose pose) {
         Velocity velocity = drive.follower().velocity();
         double speed = Math.hypot(velocity.vx, velocity.vy);
@@ -259,8 +288,24 @@ public class MainTeleOp extends OpMode {
         return now - imuCalibratingUntil < 0;
     }
 
-    private void setPose(double x, double y, double headingDeg) {
-        drive.follower().setPose(new Pose(x, y, Math.toRadians(headingDeg)));
+    /**
+     * Where a fresh follower starts (no auto before this TeleOp), for the alliance and corner picked in Init.
+     * Red close is startX/startY/startHeadingDeg. Blue mirrors it across x = 72 (right wall), far mirrors it
+     * across y = 72 (rear wall, facing the audience), so all four match FieldPoses.allianceCorner with the
+     * default values. Before 2026-12-02 every alliance and corner got red close, so the turret aimed from the
+     * wrong spot and field-centric was off by 180 deg in a far corner.
+     */
+    private Pose startPose() {
+        double x = startX, y = startY, headingDeg = startHeadingDeg;
+        if (alliance == Alliance.BLUE) {
+            x = FieldLandmarks.FIELD_SIZE_INCHES - x;
+            headingDeg = 180 - headingDeg;
+        }
+        if (startFar) {
+            y = FieldLandmarks.FIELD_SIZE_INCHES - y;
+            headingDeg = -headingDeg;
+        }
+        return new Pose(x, y, Math.toRadians(headingDeg));
     }
 
     private void bulkCachingInitialization() {

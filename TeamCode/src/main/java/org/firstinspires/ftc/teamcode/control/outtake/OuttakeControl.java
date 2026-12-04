@@ -28,8 +28,9 @@ import org.psilynx.psikit.core.Logger;
  *   B   toggle flywheel
  *   X   toggle auto shoot: turns the flywheel on, then fires whenever there's a ball, the robot is in the
  *       zone of the target Cell, the turret is on target and the flywheel is at speed
- *   Y   manual shot (hold): turns the flywheel on and fires for as long as Y is held, starting as soon as
- *       the flywheel is at speed. Ignores the ball count, the zone and the turret. Letting go stops it
+ *   Y   manual shot (hold): turns the flywheel on and fires for as long as Y is held, starting once the
+ *       flywheel is at speed and the turret is on target (Outtake.manualTurretToleranceDeg). Ignores the ball
+ *       count and the zone. Letting go stops it
  *   D-pad down   switch the target Cell (the one that's open): close (y < 72) or far. Starts on close
  * Gamepad 2 (offsets for when shots land a bit off)
  *   D-pad up / down      hood offset
@@ -157,6 +158,13 @@ public class OuttakeControl implements Control {
         return "waiting: turret";
     }
 
+    private String manualShotStatus() {
+        if (outtake.isManualFiring()) return "FIRING";
+        if (!manualHeld) return "off";
+        if (!outtake.isAtShotSpeed()) return "waiting: flywheel speed";
+        return "waiting: turret";
+    }
+
     private static String lightName(int ballCount) {
         if (ballCount <= 0) return "off";
         if (ballCount >= 4) return "green";
@@ -190,14 +198,14 @@ public class OuttakeControl implements Control {
         telemetry.addData("Lights", "%s (%d balls)", lightName(spinner.getBallCount()), spinner.getBallCount());
         telemetry.addData("Target Cell", outtake.getTargetCell());
         telemetry.addData("Auto Shoot", autoShootStatus());
-        telemetry.addData("Manual Shot (Y)", outtake.isManualFiring()
-                ? "FIRING" : manualHeld ? "waiting: flywheel speed" : "off");
+        telemetry.addData("Manual Shot (Y)", manualShotStatus());
         telemetry.addData("Aim", "%s Cell, %.1f in, in zone: %b",
                 turretAim.getCell(), turretAim.getRealDistance(), turretAim.isInZone());
         telemetry.addData("RPM target / current", "%.0f / %.0f", shooter.getTargetRPM(), shooter.getCurrentRPM());
         telemetry.addData("Hood Pos", "%.3f", shooter.getHoodPos());
-        telemetry.addData("Turret", "%.1f deg from front, pos %.3f",
-                Math.toDegrees(turretAim.getTurretAngle()), turret.getTurretPos());
+        telemetry.addData("Turret", "%.1f deg from front, pos %.3f, real %s",
+                Math.toDegrees(turretAim.getTurretAngle()), turret.getTurretPos(),
+                turret.isEncoderOk() ? String.format("%.3f", turret.getRealTurretPos()) : "no encoder");
         telemetry.addData("Offsets RPM / hood / turret", "%+.0f / %+.3f / %+.1f deg",
                 rpmOffset, hoodOffset, turretOffsetDeg);
         Logger.recordOutput("Shooter Target RPM", shooter.getTargetRPM());

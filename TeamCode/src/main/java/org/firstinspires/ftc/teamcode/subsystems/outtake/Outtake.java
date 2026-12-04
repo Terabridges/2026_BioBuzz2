@@ -23,7 +23,11 @@ public class Outtake implements Subsystem {
 
     //---------------- Software ----------------
     public static double rpmTolerance = 50;
-    public static double turretToleranceDeg = 3;
+    public static double turretToleranceDeg = 9;
+    // Manual shots (gamepad 1 Y) only refuse to start when the turret is way off, e.g. mid-rollover (one manual
+    // shot in the 2026-12-04 logs fired 190 deg off). Looser than auto so a manual shot almost always fires.
+    // Uses the encoder's real position when it works.
+    public static double manualTurretToleranceDeg = 40;
     private static final double HOOD_DEADBAND = 0.002;
 
     private final ShooterData shooterData = new ShooterData();
@@ -124,6 +128,9 @@ public class Outtake implements Subsystem {
         }
     }
 
+    /** Whether the turret (real position when the encoder works) is close enough for a manual shot to start. */
+    public boolean isTurretReadyForManual() { return turret.isTurretNearTarget(manualTurretToleranceDeg); }
+
     public boolean isReadyToFire() {
         return hasValidAutomaticShot()
                 && isAtShotSpeed() && turret.isTurretNearTarget(turretToleranceDeg);
@@ -162,8 +169,8 @@ public class Outtake implements Subsystem {
         }
         if (!manualRequested || !flywheelEnabled || shooter.getTargetRPM() <= 0) {
             manualFiring = false;
-        } else if (isAtShotSpeed()) {
-            manualFiring = true;
+        } else if (isAtShotSpeed() && isTurretReadyForManual()) {
+            manualFiring = true; // Only the start is checked; like a dump, it then fires until Y is let go
         }
 
         lights.setLights(Lights.colorForBallCount(ballCount));
