@@ -46,7 +46,7 @@ public final class TwoTipPaths {
                 .linear(startPose, point.apply(TwoTip.GARDEN));
     }
 
-    private static Pose sideFlowerLineup(Alliance alliance) {
+    public static Pose sideFlowerLineup(Alliance alliance) {
         Pose flower = FieldPoses.ThreeTip.SIDE_FLOWER;
         return FieldPoses.forAlliance(new Pose(26, flower.y(), flower.heading()), alliance);
     }

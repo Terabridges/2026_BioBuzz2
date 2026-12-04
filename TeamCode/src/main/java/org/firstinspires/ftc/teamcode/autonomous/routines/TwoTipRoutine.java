@@ -28,7 +28,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private static final double SHIMMY_STEP_SECONDS = 0.25;
     private static final double GARDEN_SHIMMY_INCHES = 2.0;
     private static final double FLOWER_SHIMMY_INCHES = 1.0;
-    private static final double SIDE_FLOWER_POSITION_TOLERANCE = 4.0;
+    private static final double SIDE_FLOWER_LINEUP_TOLERANCE = 4.0;
 
     private enum State {
         WAIT_FOR_HIVE("Waiting for hive tip"),
@@ -77,7 +77,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private boolean advancePressed;
     private boolean waitingForAdvance;
     private State timedOutShot;
-    private boolean sideFlowerApproachFailed;
+    private boolean sideFlowerLineupMissed;
     private Result result = Result.READY;
 
     private boolean isHiveTipped = false;
@@ -123,7 +123,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private StateMachine buildMachine(TwoTipPaths paths) {
         Follower follower = context.follower;
         Pose turnTarget = FieldPoses.forAlliance(FieldPoses.TwoTip.REAR_FLOWER_FACING_WALL, context.config.alliance);
-        Pose sideFlower = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, context.config.alliance);
+        Pose sideFlowerLineup = TwoTipPaths.sideFlowerLineup(context.config.alliance);
         return new StateMachineBuilder()
                 .state(State.WAIT_FOR_HIVE)
                 .transition(() -> !waitForHive || isHiveTipped
@@ -163,24 +163,15 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .transition(this::shotTimedOut, State.TO_PARK, () -> timedOutShot = State.SHOOT_GARDEN)
                 .transition(this::shotComplete, State.TURN_TO_FLOWER, () -> follower.hold(turnTarget))
                 .state(State.TURN_TO_FLOWER)
-                .transition(() -> canAdvanceAfter(atTurnTarget(follower.pose(), turnTarget)), State.TO_FLOWER_INTAKE, () -> {
-                    context.runMechanism(robot -> {
-                        robot.intake.ramp.setRampDown();
-                        robot.intake.collect();
-                    });
-                    flowerApproach.start();
-                })
+                .transition(() -> canAdvanceAfter(atTurnTarget(follower.pose(), turnTarget)),
+                        State.TO_FLOWER_INTAKE, () -> startFlowerGrab(flowerApproach))
 
                 // ==========================================
                 // Shared States (Far joins back in here)
                 // ==========================================
                 .state(State.TO_FLOWER_INTAKE)
                 .loop(flowerApproach::update)
-                // A stall stops the drivetrain, then collection continues just as it does at the endpoint.
-                .transition(() -> canLeaveIntakePath(flowerApproach.result() == Action.Result.SUCCEEDED
-                                || flowerApproach.result() == Action.Result.TIMED_OUT,
-                        flowerCollect, FLOWER_WAIT_SECONDS, FLOWER_SHIMMY_INCHES),
-                        State.SHOOT_FLOWER, flowerShot::start)
+                .transition(() -> canFinishFlowerGrab(flowerApproach), State.SHOOT_FLOWER, flowerShot::start)
                 .state(State.SHOOT_FLOWER)
                 .loop(flowerShot::update)
                 .transition(() -> flowerShot.result() == Action.Result.TIMED_OUT,
@@ -193,21 +184,14 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .state(State.TO_SIDE_FLOWER)
                 .onEnter(() -> follower.follow(TwoTipPaths.rearFlowerToSideFlowerLineup(
                         follower.pose(), context.config.alliance)))
-                .transition(this::canAdvanceAfterDrive, State.APPROACH_SIDE_FLOWER)
+                .transition(() -> !follower.isBusy()
+                                && follower.pose().distance(sideFlowerLineup) > SIDE_FLOWER_LINEUP_TOLERANCE,
+                        State.TO_PARK, () -> sideFlowerLineupMissed = true)
+                .transition(this::canAdvanceAfterDrive, State.APPROACH_SIDE_FLOWER,
+                        () -> startFlowerGrab(sideFlowerApproach))
                 .state(State.APPROACH_SIDE_FLOWER)
-                .onEnter(() -> {
-                    context.runMechanism(robot -> robot.intake.collect());
-                    sideFlowerApproach.start();
-                })
                 .loop(() -> sideFlowerApproach.update())
-                .transition(() -> sideFlowerApproach.isFinished() && shimmyCenter == null
-                                && follower.pose().distance(sideFlower) > SIDE_FLOWER_POSITION_TOLERANCE,
-                        State.TO_PARK, () -> {
-                            sideFlowerApproachFailed = true;
-                            context.runMechanism(robot -> robot.intake.stopCollecting());
-                        })
-                .transition(() -> canLeaveIntakePath(sideFlowerApproach.isFinished(), flowerCollect,
-                        FLOWER_WAIT_SECONDS, FLOWER_SHIMMY_INCHES), State.RETURN_FROM_SIDE_FLOWER,
+                .transition(() -> canFinishFlowerGrab(sideFlowerApproach), State.RETURN_FROM_SIDE_FLOWER,
                         () -> follower.follow(TwoTipPaths.sideFlowerToFarShot(
                                 follower.pose(), context.config.alliance)))
                 .state(State.RETURN_FROM_SIDE_FLOWER)
@@ -232,6 +216,22 @@ public final class TwoTipRoutine implements AutoRoutine {
 
     private boolean shotComplete() { return shoot.result() == Action.Result.SUCCEEDED; }
     private boolean shotTimedOut() { return shoot.result() == Action.Result.TIMED_OUT; }
+
+    private void startFlowerGrab(StallProtectedPathAction approach) {
+        context.runMechanism(robot -> {
+            robot.intake.ramp.setRampDown();
+            robot.intake.collect();
+        });
+        approach.start();
+    }
+
+    private boolean canFinishFlowerGrab(StallProtectedPathAction approach) {
+        // Wall contact can end the drive early. Keep collecting from the actual stopped pose.
+        Action.Result approachResult = approach.result();
+        return canLeaveIntakePath(approachResult == Action.Result.SUCCEEDED
+                        || approachResult == Action.Result.TIMED_OUT,
+                flowerCollect, FLOWER_WAIT_SECONDS, FLOWER_SHIMMY_INCHES);
+    }
 
     private boolean canLeaveIntakePath(boolean pathFinished, Action collect, double waitSeconds, double shimmyInches) {
         Follower follower = context.follower;
@@ -295,7 +295,7 @@ public final class TwoTipRoutine implements AutoRoutine {
         waitingForAdvance = false;
         shimmyCenter = null;
         timedOutShot = null;
-        sideFlowerApproachFailed = false;
+        sideFlowerLineupMissed = false;
         result = Result.RUNNING;
 
         waitTimer.reset();
@@ -318,7 +318,7 @@ public final class TwoTipRoutine implements AutoRoutine {
         machine.update();
         if (machine.getState() == State.DONE) {
             machine.stop();
-            result = timedOutShot != null || sideFlowerApproachFailed ? Result.TIMED_OUT : Result.SUCCEEDED;
+            result = timedOutShot != null || sideFlowerLineupMissed ? Result.TIMED_OUT : Result.SUCCEEDED;
         }
     }
 
@@ -338,8 +338,8 @@ public final class TwoTipRoutine implements AutoRoutine {
 
     @SuppressLint("DefaultLocale")
     @Override public String state() {
-        if (sideFlowerApproachFailed) return isFinished()
-                ? "Parked | Side Flower was out of reach" : "Parking | Side Flower was out of reach";
+        if (sideFlowerLineupMissed) return isFinished()
+                ? "Parked | Side Flower lineup out of reach" : "Parking | Side Flower lineup out of reach";
         if (result == Result.TIMED_OUT) return "Parked | Timed out: " + timedOutShot.label;
         if (result != Result.RUNNING) return result.name();
         State current = (State) machine.getState();
