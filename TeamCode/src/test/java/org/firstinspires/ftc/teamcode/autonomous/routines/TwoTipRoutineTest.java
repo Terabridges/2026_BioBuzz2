@@ -3,12 +3,16 @@ package org.firstinspires.ftc.teamcode.autonomous.routines;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.pedropathing.drivetrain.Drivetrain;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import com.sfdev.assembly.state.StateMachine;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -21,6 +25,10 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
+import org.firstinspires.ftc.teamcode.subsystems.Robot;
+import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
+import org.firstinspires.ftc.teamcode.subsystems.intake.Ramp;
+import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 import org.junit.Test;
 
 public class TwoTipRoutineTest {
@@ -123,6 +131,116 @@ public class TwoTipRoutineTest {
         assertTrue(routine.state().contains("Side Flower lineup out of reach"));
     }
 
+    @Test public void bothVariantsLowerTheRampBeforeTheRearApproachAndRaiseItAfterTheShot() throws Exception {
+        for (boolean plus : new boolean[] {false, true}) {
+            Robot robot = mockRobot();
+            TwoTipRoutine routine = createCompetitionRoutineAt(robot, plus, "TURN_TO_FLOWER");
+            follower.pose = FieldPoses.TwoTip.REAR_FLOWER_FACING_WALL;
+            follower.paths.clear();
+            routine.update();
+            routine.update();
+            verify(robot.intake.ramp).setRampDown();
+            verify(robot.intake.ramp, times(2)).update(); // Raised at Start, lowered for the Flower.
+            assertTrue(routine.state().contains("Lower ramp"));
+            assertTrue(follower.paths.isEmpty());
+
+            Thread.sleep(250);
+            routine.update();
+            assertEquals(1, follower.paths.size());
+            assertFlowerPose(follower.paths.get(0).endPose(), 127.875, 90);
+
+            finishFlowerCollection(routine, Action.Result.SUCCEEDED);
+            follower.busy = false;
+            routine.update();
+            assertTrue(routine.state().contains("Shoot rear Flower"));
+            verify(robot.intake.ramp).setRampUp();
+
+            Action shot = mock(Action.class);
+            when(shot.result()).thenReturn(Action.Result.SUCCEEDED);
+            Field shotField = TwoTipRoutine.class.getDeclaredField("shoot");
+            shotField.setAccessible(true);
+            shotField.set(routine, shot);
+            routine.update();
+            verify(robot.intake.ramp).setRampUp();
+            Thread.sleep(550);
+            routine.update();
+            verify(robot.intake.ramp, times(2)).setRampUp();
+        }
+    }
+
+    @Test public void twoTipPlusKeepsCollectingOnTheReturnAfterASideFlowerTimeout() throws Exception {
+        Robot robot = mockRobot();
+        TwoTipRoutine routine = createCompetitionRoutineAt(robot, true, "TO_SIDE_FLOWER");
+        follower.pose = FieldPoses.TwoTip.REAR_FLOWER_INTAKE;
+        routine.update();
+        assertTrue(follower.busy);
+        assertEquals(1, follower.paths.size());
+        verify(robot.intake).collect();
+        verify(robot.intake.ramp, never()).setRampDown();
+
+        Pose lineup = follower.paths.get(0).endPose();
+        Pose stoppedShort = new Pose(lineup.x() + 6, lineup.y(), lineup.heading());
+        follower.pose = stoppedShort;
+        follower.busy = false;
+        routine.update();
+        Thread.sleep(250);
+        routine.update();
+        assertEquals(2, follower.paths.size());
+        assertEquals(0, stoppedShort.distance(follower.paths.get(1).get(0)), 1e-6);
+        assertEquals(12.8843, follower.paths.get(1).endPose().x(), 1e-6);
+
+        finishFlowerCollection(routine, Action.Result.TIMED_OUT);
+        follower.busy = false;
+        routine.update();
+        assertEquals(3, follower.paths.size());
+        assertTrue(follower.busy);
+        verify(robot.intake, times(3)).collect();
+        verify(robot.intake, never()).stopCollecting();
+        verify(robot.intake.ramp).setRampUp();
+
+        Thread.sleep(550);
+        routine.update();
+        assertTrue(follower.busy);
+        verify(robot.intake.ramp, times(2)).setRampUp();
+
+        follower.busy = false;
+        routine.update();
+        verify(robot.intake).stopCollecting();
+    }
+
+    private static void finishFlowerCollection(TwoTipRoutine routine, Action.Result result) throws Exception {
+        Action collection = mock(Action.class);
+        when(collection.isFinished()).thenReturn(true);
+        when(collection.result()).thenReturn(result);
+        Field field = TwoTipRoutine.class.getDeclaredField("flowerCollect");
+        field.setAccessible(true);
+        field.set(routine, collection);
+    }
+
+    private Robot mockRobot() {
+        Robot robot = mock(Robot.class);
+        robot.intake = mock(Intake.class);
+        robot.intake.ramp = mock(Ramp.class);
+        robot.outtake = mock(Outtake.class);
+        return robot;
+    }
+
+    private TwoTipRoutine createCompetitionRoutineAt(Robot robot, boolean plus, String state) throws Exception {
+        TwoTipRoutine routine = new TwoTipRoutine(new AutoContext(entry.config, follower, robot,
+                AutoContext.Mode.COMPETITION), plus);
+        routine.start();
+        Field field = TwoTipRoutine.class.getDeclaredField("machine");
+        field.setAccessible(true);
+        StateMachine machine = (StateMachine) field.get(routine);
+        for (Enum<?> candidate : ((Enum<?>) machine.getState()).getDeclaringClass().getEnumConstants()) {
+            if (candidate.name().equals(state)) {
+                machine.setState(candidate);
+                return routine;
+            }
+        }
+        throw new AssertionError("Unknown state " + state);
+    }
+
     private AutoRoutine startPlusAtSideFlowerTransit(boolean rearShotTimedOut) throws Exception {
         AutoCatalog.Entry plus = AutoCatalog.ENTRIES.stream()
                 .filter(candidate -> candidate.config.alliance == Alliance.RED
@@ -141,7 +259,7 @@ public class TwoTipRoutineTest {
         if (rearShotTimedOut) {
             Action flowerShot = mock(Action.class);
             when(flowerShot.result()).thenReturn(Action.Result.TIMED_OUT);
-            Field shotField = TwoTipRoutine.class.getDeclaredField("flowerShot");
+            Field shotField = TwoTipRoutine.class.getDeclaredField("shoot");
             shotField.setAccessible(true);
             shotField.set(routine, flowerShot);
         }

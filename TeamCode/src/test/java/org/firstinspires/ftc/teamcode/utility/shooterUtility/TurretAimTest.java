@@ -2,7 +2,9 @@ package org.firstinspires.ftc.teamcode.utility.shooterUtility;
 
 import static org.junit.Assert.*;
 
+import com.pedropathing.math.Pose;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.junit.After;
 import org.junit.Test;
 
@@ -42,6 +44,23 @@ public class TurretAimTest {
         // Not required in auto (Outtake.setZoneRequired(false)), but nice to know they'd also pass in TeleOp
         assertTrue(inZone(Alliance.RED, 31.6, 9.2));  // audience start preload
         assertTrue(inZone(Alliance.RED, 48, 119));     // Two Tip garden shot
+    }
+
+    @Test public void blueAutonomousStartAimsAtTheRotatedRedHiveCell() {
+        assertRotatedAim(FieldPoses.RED_REAR_START, FieldPoses.BLUE_AUDIENCE_START, TurretAim.Cell.CLOSE);
+        assertRotatedAim(FieldPoses.RED_AUDIENCE_START, FieldPoses.BLUE_REAR_START, TurretAim.Cell.FAR);
+    }
+
+    private static void assertRotatedAim(Pose redStart, Pose blueStart, TurretAim.Cell blueCell) {
+        TurretAim red = new TurretAim(Alliance.RED);
+        red.update(redStart);
+        TurretAim blue = new TurretAim(Alliance.BLUE);
+        blue.update(blueStart);
+
+        assertEquals(blueCell, blue.getCell());
+        assertEquals(144 - red.getTargetX(), blue.getTargetX(), 1e-6);
+        assertEquals(144 - red.getTargetY(), blue.getTargetY(), 1e-6);
+        assertEquals(0, TurretAim.wrapAngle(blue.getTurretAngle() - red.getTurretAngle()), 1e-6);
     }
 
     //---------------- Shooting on the move ----------------

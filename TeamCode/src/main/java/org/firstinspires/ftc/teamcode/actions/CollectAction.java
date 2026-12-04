@@ -40,13 +40,16 @@ public final class CollectAction implements Action {
 
     @Override public void update() {
         if (result != Result.RUNNING) return;
-        if (!targetReached && intake.spinner.getBallCount() >= targetCount) {
-            targetReached = true;
-            fullTimer.reset();
-        }
-        if (targetReached) {
+        if (intake.spinner.getBallCount() >= targetCount) {
+            if (!targetReached) {
+                targetReached = true;
+                fullTimer.reset();
+            }
             if (fullTimer.seconds() >= fullDelaySeconds) finish(Result.SUCCEEDED);
-        } else if (timer.seconds() >= timeoutSeconds) finish(Result.TIMED_OUT);
+        } else {
+            targetReached = false;
+            if (timer.seconds() >= timeoutSeconds) finish(Result.TIMED_OUT);
+        }
     }
 
     @Override public Result result() { return result; }

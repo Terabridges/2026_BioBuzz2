@@ -99,6 +99,7 @@ public class MainTeleOp extends OpMode {
         bulkCachingInitialization();
         drive = new DriveManager(DRIVE_BACKEND);
         drive.initialize(hardwareMap, true);
+        alliance = drive.allianceFromAuto().orElse(alliance);
 
         robot = new Robot(hardwareMap, telemetry);
         // The pose and velocity are only asked for after Start, once the drive is running

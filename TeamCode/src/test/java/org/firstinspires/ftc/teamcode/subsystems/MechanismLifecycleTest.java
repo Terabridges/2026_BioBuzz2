@@ -1,6 +1,9 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
 import static org.junit.Assert.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
@@ -283,6 +286,26 @@ public class MechanismLifecycleTest {
         assertTrue(outtake.isFlywheelEnabled());
     }
 
+    @Test public void postPathShotWaitsBeforeRequestingFeed() throws InterruptedException {
+        Intake intake = new Intake(map);
+        Outtake outtake = mock(Outtake.class);
+        double previousDelay = ShootAction.postPathDelaySeconds;
+        try {
+            ShootAction.postPathDelaySeconds = 0.5;
+            ShootAction shot = ShootAction.afterPath(outtake, intake, 5, false);
+            shot.start();
+            shot.update();
+            verify(outtake, never()).requestFire();
+            assertEquals(Action.Result.RUNNING, shot.result());
+
+            Thread.sleep(550);
+            shot.update();
+            verify(outtake).requestFire();
+        } finally {
+            ShootAction.postPathDelaySeconds = previousDelay;
+        }
+    }
+
     @Test public void shootingFinishesAfterConfirmedEmptyAndKeepsSpinupEnabled() throws InterruptedException {
         Intake intake = new Intake(map);
         intake.init();
@@ -308,6 +331,29 @@ public class MechanismLifecycleTest {
         assertEquals(Action.Result.SUCCEEDED, shot.result());
         assertFalse(outtake.isFiring());
         assertTrue(outtake.isFlywheelEnabled());
+    }
+
+    @Test public void collectionKeepsRunningIfTheBallCountDropsDuringConfirmation() throws InterruptedException {
+        Intake intake = new Intake(map);
+        intake.init();
+        CollectAction collect = new CollectAction(intake, 4, 5, 0.15);
+        collect.start();
+
+        intake.spinner.setBallCount(4);
+        collect.update();
+        intake.spinner.setBallCount(2);
+        Thread.sleep(175);
+        collect.update();
+        intake.updateCommands(false);
+        assertEquals(Action.Result.RUNNING, collect.result());
+        assertEquals(Intake.Mode.INTAKING, intake.getMode());
+
+        intake.spinner.setBallCount(4);
+        collect.update();
+        assertEquals(Action.Result.RUNNING, collect.result());
+        Thread.sleep(175);
+        collect.update();
+        assertEquals(Action.Result.SUCCEEDED, collect.result());
     }
 
     @Test public void collectionUsesTheSharedIntakeAndStopsAtItsRequestedCount() {

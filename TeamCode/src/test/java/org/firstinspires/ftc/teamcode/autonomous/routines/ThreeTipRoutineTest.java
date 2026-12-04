@@ -130,13 +130,7 @@ public class ThreeTipRoutineTest {
         // USE THE CATALOG CONFIG instead of a new one, so requiresRobot = true is preserved!
         AutoConfig config = farEntry.config;
 
-        // 1. Mock the Robot and the subsystems accessed by the routine
-        org.firstinspires.ftc.teamcode.subsystems.Robot mockRobot = mock(org.firstinspires.ftc.teamcode.subsystems.Robot.class);
-
-        // Mock the public fields/subsystems so they aren't null when context.runMechanism calls them
-        mockRobot.vision = mock(org.firstinspires.ftc.teamcode.subsystems.vision.Vision.class);
-        mockRobot.intake = mock(org.firstinspires.ftc.teamcode.subsystems.intake.Intake.class);
-        mockRobot.outtake = mock(org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake.class);
+        Robot mockRobot = createMockRobot();
 
         // 2. Simulate HuskyLens NOT seeing the tag initially
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(false);
@@ -225,7 +219,7 @@ public class ThreeTipRoutineTest {
         // Swap the private shoot Action with a mock reporting TIMED_OUT
         Action timedOutShoot = mock(Action.class);
         when(timedOutShoot.result()).thenReturn(Action.Result.TIMED_OUT);
-        setField(routine, "shoot", timedOutShoot);
+        setField(routine, "preloadShot", timedOutShoot);
 
         routine.update();
         routine.update(); // Enter the parking state.
@@ -268,6 +262,7 @@ public class ThreeTipRoutineTest {
         Action instantShoot = mock(Action.class);
         when(instantShoot.result()).thenReturn(Action.Result.SUCCEEDED);
         setField(routine, "shoot", instantShoot);
+        setField(routine, "preloadShot", instantShoot);
 
         routine.start();
         routine.update(); // WAIT_FOR_HIVE_PRELOAD -> SHOOT_PRELOAD
@@ -351,6 +346,7 @@ public class ThreeTipRoutineTest {
         when(mockShoot.result()).thenReturn(shot ? Action.Result.SUCCEEDED : Action.Result.TIMED_OUT);
         when(mockShoot.isFinished()).thenReturn(true);
         setField(routine, "shoot", mockShoot);
+        setField(routine, "preloadShot", mockShoot);
 
         StallProtectedPathAction mockPath = mock(StallProtectedPathAction.class);
         when(mockPath.result()).thenReturn(path ? Action.Result.SUCCEEDED : Action.Result.TIMED_OUT);
@@ -371,6 +367,9 @@ public class ThreeTipRoutineTest {
         java.lang.reflect.Field machineField = routine.getClass().getDeclaredField("machine");
         machineField.setAccessible(true);
         com.sfdev.assembly.state.StateMachine machine = (com.sfdev.assembly.state.StateMachine) machineField.get(routine);
+        java.lang.reflect.Field flowerRampField = routine.getClass().getDeclaredField("flowerRamp");
+        flowerRampField.setAccessible(true);
+        FlowerRamp flowerRamp = (FlowerRamp) flowerRampField.get(routine);
 
         // 3. Pump the state machine until it terminates
         List<String> flow = new ArrayList<>();
@@ -401,6 +400,9 @@ public class ThreeTipRoutineTest {
                 Pose target = FieldPoses.forAlliance(FieldPoses.ThreeTip.AUDIENCE_FLOWER_FACING_WALL,
                         config.alliance);
                 follower.hold(new Pose(0, 0, target.heading()));
+            }
+            if (currentState.equals("TO_PARK") && flowerRamp.isRaisePending()) {
+                setElapsedSeconds(flowerRamp, "raiseTimer", 0.6);
             }
 
             routine.update();

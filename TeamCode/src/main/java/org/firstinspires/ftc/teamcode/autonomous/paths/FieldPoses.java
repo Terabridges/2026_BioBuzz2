@@ -107,14 +107,14 @@ public final class FieldPoses {
         public static final Pose GARDEN = TwoTip.GARDEN;
 
         public static final Pose GARDEN_TO_SIDE_FLOWER_CONTROL = DEGREES.of(45.0348, 49.113, 0);
-        public static final Pose SIDE_FLOWER = DEGREES.of(10.3843, 46.4092, 180);
+        public static final Pose SIDE_FLOWER = DEGREES.of(12.8843, 46.4092, 180);
 
-        public static final Pose FLOWER_SEGMENT_1_START = DEGREES.of(10.3843, 46.4092, 270);
-        public static final Pose FLOWER_SEGMENT_1_END = DEGREES.of(10.3843, 46.4092, 270);
-        public static final Pose FLOWER_SEGMENT_2_START = DEGREES.of(10.3843, 46.4092, -90);
-        public static final Pose FLOWER_SEGMENT_2_END = DEGREES.of(10.3843, 46.4092, 180);
-        public static final Pose FLOWER_SEGMENT_3_START = DEGREES.of(10.3843, 46.4092, 180);
-        public static final Pose FLOWER_SEGMENT_3_END = DEGREES.of(10.3843, 46.4092, 180);
+        public static final Pose FLOWER_SEGMENT_1_START = SIDE_FLOWER.withHeading(Math.toRadians(270));
+        public static final Pose FLOWER_SEGMENT_1_END = FLOWER_SEGMENT_1_START;
+        public static final Pose FLOWER_SEGMENT_2_START = SIDE_FLOWER.withHeading(Math.toRadians(-90));
+        public static final Pose FLOWER_SEGMENT_2_END = SIDE_FLOWER;
+        public static final Pose FLOWER_SEGMENT_3_START = SIDE_FLOWER;
+        public static final Pose FLOWER_SEGMENT_3_END = SIDE_FLOWER;
 
         public static final Pose SIDE_FLOWER_TO_SHOOT = DEGREES.of(39.9462, 17.3904, 180);
 
@@ -141,12 +141,12 @@ public final class FieldPoses {
         public static final Pose FAR_GARDEN_TO_SIDE_FLOWER_CONTROL = DEGREES.of(65.1152, 47.7503, 0);
         public static final Pose FAR_SIDE_FLOWER = DEGREES.of(12.2113, 47.1188, 180);
 
-        public static final Pose FAR_SIDE_FLOWER_SEG1_START = DEGREES.of(12.2113, 47.1188, 270);
-        public static final Pose FAR_SIDE_FLOWER_SEG1_END = DEGREES.of(12.2113, 47.1188, 270);
-        public static final Pose FAR_SIDE_FLOWER_SEG2_START = DEGREES.of(12.2113, 47.1188, 270);
-        public static final Pose FAR_SIDE_FLOWER_SEG2_END = DEGREES.of(12.2113, 47.1188, 180);
-        public static final Pose FAR_SIDE_FLOWER_SEG3_START = DEGREES.of(12.2113, 47.1188, 180);
-        public static final Pose FAR_SIDE_FLOWER_SEG3_END = DEGREES.of(12.2113, 47.1188, 180);
+        public static final Pose FAR_SIDE_FLOWER_SEG1_START = FAR_SIDE_FLOWER.withHeading(Math.toRadians(270));
+        public static final Pose FAR_SIDE_FLOWER_SEG1_END = FAR_SIDE_FLOWER_SEG1_START;
+        public static final Pose FAR_SIDE_FLOWER_SEG2_START = FAR_SIDE_FLOWER_SEG1_START;
+        public static final Pose FAR_SIDE_FLOWER_SEG2_END = FAR_SIDE_FLOWER;
+        public static final Pose FAR_SIDE_FLOWER_SEG3_START = FAR_SIDE_FLOWER;
+        public static final Pose FAR_SIDE_FLOWER_SEG3_END = FAR_SIDE_FLOWER;
 
         public static final Pose FAR_SIDE_FLOWER_TO_SHOOT = DEGREES.of(37.8136, 23.7782, 180);
 

@@ -3,7 +3,9 @@ package org.firstinspires.ftc.teamcode.subsystems.drive;
 import com.pedropathing.follower.Follower;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import java.util.Optional;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 
@@ -104,6 +106,10 @@ public final class DriveManager {
     /** True when the pose came from autonomous, so it shouldn't be overwritten with a start pose. */
     public boolean resumedFromAuto() {
         return manager != null && manager.resumedFromAuto();
+    }
+
+    public Optional<Alliance> allianceFromAuto() {
+        return manager == null ? Optional.empty() : manager.allianceFromAuto();
     }
 
     public void stop() {

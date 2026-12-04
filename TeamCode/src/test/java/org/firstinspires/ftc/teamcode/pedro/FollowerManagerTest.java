@@ -14,6 +14,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
+import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -44,12 +45,12 @@ public class FollowerManagerTest {
     @Before public void clearBefore() { FollowerManager.clearHandoff(); }
     @After public void clearAfter() { FollowerManager.clearHandoff(); }
 
-    @Test public void handoffTransfersSameFollowerAndPoseOnlyOnce() {
+    @Test public void handoffTransfersSameFollowerPoseAndAllianceOnlyOnce() {
         TestFollower follower = new TestFollower();
         Pose originalPose = follower.pose();
         FollowerManager auto = new FollowerManager(null, follower);
         auto.update();
-        auto.handoffToTeleOp();
+        auto.handoffToTeleOp(Alliance.BLUE);
         int stopsAtHandoff = follower.stops;
         auto.update();
         auto.stop();
@@ -60,6 +61,7 @@ public class FollowerManagerTest {
             throw new AssertionError("A handoff should not create a new follower");
         });
         assertTrue(teleop.resumedFromAuto());
+        assertEquals(Alliance.BLUE, teleop.allianceFromAuto().orElse(null));
         assertSame(follower, teleop.follower());
         assertSame(originalPose, follower.pose());
         assertEquals(0, follower.poseResets);
@@ -72,6 +74,7 @@ public class FollowerManagerTest {
         TestFollower fresh = new TestFollower();
         FollowerManager anotherTeleop = FollowerManager.forTeleOp(null, () -> fresh);
         assertFalse(anotherTeleop.resumedFromAuto());
+        assertFalse(anotherTeleop.allianceFromAuto().isPresent());
         assertSame(fresh, anotherTeleop.follower());
     }
 
@@ -89,7 +92,7 @@ public class FollowerManagerTest {
     }
 
     @Test public void clearingHandoffPreventsReusingAnOldAuto() {
-        new FollowerManager(null, new TestFollower()).handoffToTeleOp();
+        new FollowerManager(null, new TestFollower()).handoffToTeleOp(Alliance.BLUE);
         FollowerManager.clearHandoff();
         TestFollower fresh = new TestFollower();
         assertSame(fresh, FollowerManager.forTeleOp(null, () -> fresh).follower());
@@ -98,17 +101,18 @@ public class FollowerManagerTest {
     @Test public void changedHardwareMapRejectsHandoff() {
         HardwareMap oldMap = new HardwareMap(null, null);
         HardwareMap newMap = new HardwareMap(null, null);
-        new FollowerManager(oldMap, new TestFollower()).handoffToTeleOp();
+        new FollowerManager(oldMap, new TestFollower()).handoffToTeleOp(Alliance.BLUE);
         TestFollower fresh = new TestFollower();
         FollowerManager manager = FollowerManager.forTeleOp(newMap, () -> fresh);
         assertFalse(manager.resumedFromAuto());
+        assertFalse(manager.allianceFromAuto().isPresent());
         assertSame(fresh, manager.follower());
     }
 
     @Test(expected = IllegalStateException.class)
     public void releasedOwnerCannotRetrieveFollowerAgain() {
         FollowerManager manager = new FollowerManager(null, new TestFollower());
-        manager.handoffToTeleOp();
+        manager.handoffToTeleOp(Alliance.RED);
         manager.follower();
     }
 
@@ -150,7 +154,7 @@ public class FollowerManagerTest {
         FollowerManager auto = new FollowerManager(map, follower);
         follower.drivetrain.drive(new DrivePowers(0, 0.4, 0), false);
         assertTrue(powers.values().stream().anyMatch(power -> power != 0));
-        auto.handoffToTeleOp();
+        auto.handoffToTeleOp(Alliance.RED);
         assertEquals(4, powers.size());
         assertTrue(powers.values().stream().allMatch(power -> power == 0));
         // Simulate the SDK resetting the raw motors between auto and TeleOp.

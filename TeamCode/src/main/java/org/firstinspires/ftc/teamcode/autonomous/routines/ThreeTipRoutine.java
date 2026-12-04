@@ -58,6 +58,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
     }
 
     private final AutoContext context;
+    private final FlowerRamp flowerRamp;
     private final boolean pathTest;
     private final boolean waitForHive;
     private final boolean isClose;
@@ -69,6 +70,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private final StallProtectedPathAction sideFlowerApproach;
     private final Path sideFlowerToShootPath;
 
+    private final Action preloadShot;
     private final Action shoot;
     private final Action gardenCollect;
     private final Action flowerCollect;
@@ -90,6 +92,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
     public ThreeTipRoutine(AutoContext context) {
         this.context = context;
+        flowerRamp = new FlowerRamp(context);
         this.waitForHive = context.config.hasHiveWait();
         this.pathTest = context.mode == AutoContext.Mode.PATH_TEST;
         this.isClose = context.config.redRouteSide() == StartSide.AUDIENCE;
@@ -110,7 +113,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
             sideFlowerToShootPath = paths.farSideFlowerToShoot;
         }
 
-        shoot = context.mechanismAction(robot -> new ShootAction(robot.outtake, robot.intake, () -> true, 5.0));
+        preloadShot = context.mechanismAction(robot -> new ShootAction(robot.outtake, robot.intake, () -> true, 5.0));
+        shoot = context.mechanismAction(robot -> ShootAction.afterPath(robot.outtake, robot.intake, 5.0, false));
         gardenCollect = context.mechanismAction(robot ->
                 new CollectAction(robot.intake, 4, GARDEN_WAIT_SECONDS + GARDEN_SHIMMY_SECONDS, 0.15));
         flowerCollect = context.mechanismAction(robot ->
@@ -129,19 +133,20 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 // If close, bypass the hive condition check entirely
                 .transition(() -> isClose || hiveConditionMet(), State.SHOOT_PRELOAD, () -> {
                     context.runMechanism(robot -> robot.outtake.enableShooting(context.config.alliance, preloadCell));
-                    shoot.start();
+                    preloadShot.start();
                 })
                 .state(State.SHOOT_PRELOAD)
-                .loop(shoot::update)
-                .transition(this::shotTimedOut, State.TO_PARK, () -> shotFailed = true)
-                .transition(() -> canAdvanceAfter(shotComplete()),
+                .loop(preloadShot::update)
+                .transition(() -> preloadShot.result() == Action.Result.TIMED_OUT,
+                        State.TO_PARK, () -> shotFailed = true)
+                .transition(() -> canAdvanceAfter(preloadShot.result() == Action.Result.SUCCEEDED),
                         isClose ? State.TO_GARDEN : State.TO_FAR_REAR_FLOWER,
                         () -> {
-                            context.runMechanism(robot -> robot.intake.collect());
                             if (isClose) {
+                                context.runMechanism(robot -> robot.intake.collect());
                                 gardenApproach.start();
                             } else {
-                                farRearFlowerApproach.start();
+                                startFlowerGrab(farRearFlowerApproach);
                             }
                         })
 
@@ -155,8 +160,12 @@ public final class ThreeTipRoutine implements AutoRoutine {
                         State.SHOOT_REAR_FLOWER, shoot::start)
                 .state(State.SHOOT_REAR_FLOWER)
                 .loop(shoot::update)
-                .transition(this::shotTimedOut, State.TO_PARK, () -> shotFailed = true)
+                .transition(this::shotTimedOut, State.TO_PARK, () -> {
+                    shotFailed = true;
+                    flowerRamp.scheduleRaise();
+                })
                 .transition(() -> canAdvanceAfter(shotComplete()), State.TO_GARDEN, () -> {
+                    flowerRamp.scheduleRaise();
                     context.runMechanism(robot -> {
                         robot.intake.collect();
                         robot.outtake.setTargetCell(preloadCell.opposite());
@@ -189,22 +198,25 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 // --- SHARED LEG 2: SIDE FLOWER -> SHOOT -> PARK ---
                 .state(State.TURN_TO_SIDE_FLOWER)
                 .transition(() -> canAdvanceAfter(atTurnTarget(follower.pose(), turnTarget)),
-                        State.TO_SIDE_FLOWER, () -> {
-                            context.runMechanism(robot -> {
-                                robot.intake.ramp.setRampDown();
-                                robot.intake.collect();
-                            });
-                            sideFlowerApproach.start();
-                        })
+                        State.TO_SIDE_FLOWER, () -> startFlowerGrab(sideFlowerApproach))
                 .state(State.TO_SIDE_FLOWER)
                 .loop(sideFlowerApproach::update)
                 .transition(() -> canLeaveIntakePath(
                                 sideFlowerApproach.result() == Action.Result.SUCCEEDED
                                         || sideFlowerApproach.result() == Action.Result.TIMED_OUT,
                                 flowerCollect, FLOWER_WAIT_SECONDS, FLOWER_SHIMMY_INCHES),
-                        State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> follower.follow(sideFlowerToShootPath))
+                        State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> {
+                            if (flowerCollect.result() == Action.Result.TIMED_OUT) {
+                                context.runMechanism(robot -> robot.intake.collect());
+                            }
+                            flowerRamp.scheduleRaise();
+                            follower.follow(sideFlowerToShootPath);
+                        })
                 .state(State.DRIVE_SIDE_FLOWER_TO_SHOOT)
-                .transition(this::canAdvanceAfterDrive, State.SHOOT_SIDE_FLOWER, shoot::start)
+                .transition(this::canAdvanceAfterDrive, State.SHOOT_SIDE_FLOWER, () -> {
+                    context.runMechanism(robot -> robot.intake.stopCollecting());
+                    shoot.start();
+                })
                 .state(State.SHOOT_SIDE_FLOWER)
                 .loop(shoot::update)
                 .transition(this::shotTimedOut, State.TO_PARK, () -> shotFailed = true)
@@ -213,12 +225,15 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 // --- PARK & END ---
                 .state(State.TO_PARK)
                 .onEnter(() -> ParkPaths.followFromCurrentPose(follower, context.config.alliance))
-                .transition(this::canAdvanceAfterDrive, State.DONE, () -> context.runMechanism(robot -> {
-                    robot.intake.ramp.setRampUp();
-                    robot.intake.ramp.update();
-                }))
+                .transition(() -> !flowerRamp.isRaisePending() && canAdvanceAfterDrive(), State.DONE)
                 .state(State.DONE)
                 .build();
+    }
+
+    private void startFlowerGrab(StallProtectedPathAction approach) {
+        flowerRamp.lower();
+        context.runMechanism(robot -> robot.intake.collect());
+        approach.start();
     }
 
     private boolean hiveConditionMet() {
@@ -295,6 +310,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
         shotFailed = false;
         result = Result.RUNNING;
 
+        flowerRamp.raise();
         waitTimer.reset();
         machine.setState(State.WAIT_FOR_HIVE_PRELOAD);
         machine.start();
@@ -303,6 +319,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
     @Override public void update() {
         if (result != Result.RUNNING) return;
+        flowerRamp.update();
 
         boolean pressed = context.pathTestAdvanceDown();
         advancePressed = pressed && !previousAdvance;
@@ -325,13 +342,17 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
     @Override public void stop() {
         machine.stop();
+        preloadShot.stop();
         shoot.stop();
         gardenCollect.stop();
         flowerCollect.stop();
         if (farRearFlowerApproach != null) farRearFlowerApproach.stop();
         if (gardenApproach != null) gardenApproach.stop();
         if (sideFlowerApproach != null) sideFlowerApproach.stop();
-        if (!isFinished()) result = Result.CANCELLED;
+        if (!isFinished()) {
+            flowerRamp.raise();
+            result = Result.CANCELLED;
+        }
     }
 
     @Override public Result result() { return result; }
@@ -362,7 +383,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
         }
 
         if (shimmyCenter != null) {
-            String location = current == State.TO_GARDEN ? "Garden" : "Flower";
+            String location = current == State.TO_GARDEN ? "Garden"
+                    : current == State.TO_SIDE_FLOWER ? "Side Flower" : "End-wall Flower";
             return (lastShimmyStep < 0 ? "Collecting at " : "Shimmy at ") + location;
         }
 

@@ -195,6 +195,7 @@ public class BaseAutoOpModeTest {
         auto.loop();
         FollowerManager teleop = FollowerManager.forTeleOp(null);
         assertTrue(teleop.resumedFromAuto());
+        assertEquals(Alliance.BLUE, teleop.allianceFromAuto().orElse(null));
         assertSame(auto.follower, teleop.follower());
         int updates = auto.follower.updates;
         auto.loop();

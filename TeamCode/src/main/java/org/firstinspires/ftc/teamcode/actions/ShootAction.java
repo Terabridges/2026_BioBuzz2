@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.actions;
 
+import com.bylazar.configurables.annotations.Configurable;
 import com.sfdev.assembly.state.StateMachine;
 import com.sfdev.assembly.state.StateMachineBuilder;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -8,7 +9,9 @@ import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 
 /** Feeds a batch after spin-up and readiness. Ball count indicates feed completion, not scoring. */
+@Configurable
 public final class ShootAction implements Action {
+    public static double postPathDelaySeconds = 0.5;
     private static final double EMPTY_CONFIRM_SECONDS = 0.2;
     private enum Phase { WAITING_FOR_FEED, FEEDING, CONFIRMING_EMPTY, DONE }
 
@@ -16,10 +19,12 @@ public final class ShootAction implements Action {
     private final Intake intake;
     private final BooleanSupplier feedingAllowed;
     private final double timeoutSeconds;
+    private final boolean afterPath;
     private final ElapsedTime timer = new ElapsedTime();
     private final ElapsedTime emptyTimer = new ElapsedTime();
     private final StateMachine machine;
     private Result result = Result.READY;
+    private double delaySeconds;
 
     public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed, double timeoutSeconds) {
         this(outtake, intake, feedingAllowed, timeoutSeconds, false);
@@ -27,6 +32,16 @@ public final class ShootAction implements Action {
 
     public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                        double timeoutSeconds, boolean skipEmptyBatch) {
+        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, false);
+    }
+
+    public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
+                                        boolean skipEmptyBatch) {
+        return new ShootAction(outtake, intake, () -> true, timeoutSeconds, skipEmptyBatch, true);
+    }
+
+    private ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
+                        double timeoutSeconds, boolean skipEmptyBatch, boolean afterPath) {
         if (!Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Shooting requires a positive, finite timeout");
         }
@@ -34,6 +49,7 @@ public final class ShootAction implements Action {
         this.intake = intake;
         this.feedingAllowed = feedingAllowed;
         this.timeoutSeconds = timeoutSeconds;
+        this.afterPath = afterPath;
         machine = new StateMachineBuilder()
                 .state(Phase.WAITING_FOR_FEED)
                 .transition(() -> (skipEmptyBatch || outtake.isAutomaticFiring()) && !hasBalls(),
@@ -52,6 +68,8 @@ public final class ShootAction implements Action {
     private boolean hasBalls() { return intake.spinner.getBallCount() > 0; }
 
     @Override public void start() {
+        double configuredDelay = postPathDelaySeconds;
+        delaySeconds = afterPath && Double.isFinite(configuredDelay) ? Math.max(0, configuredDelay) : 0;
         timer.reset();
         machine.setState(Phase.WAITING_FOR_FEED);
         machine.start();
@@ -60,7 +78,9 @@ public final class ShootAction implements Action {
 
     @Override public void update() {
         if (result != Result.RUNNING) return;
-        if (timer.seconds() >= timeoutSeconds) {
+        double shotElapsed = timer.seconds() - delaySeconds;
+        if (shotElapsed < 0) return;
+        if (shotElapsed >= timeoutSeconds) {
             finish(Result.TIMED_OUT);
             return;
         }

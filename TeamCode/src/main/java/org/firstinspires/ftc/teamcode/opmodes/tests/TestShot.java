@@ -97,6 +97,7 @@ public class TestShot extends OpMode {
     @Override
     public void init() {
         followerManager = FollowerManager.forTeleOp(hardwareMap);
+        alliance = followerManager.allianceFromAuto().orElse(alliance);
         robot = new Robot(hardwareMap, telemetry);
         shooter = robot.outtake.shooter;
         turret = robot.outtake.turret;

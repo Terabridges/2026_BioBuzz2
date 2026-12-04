@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /** Driving legs for both Two Tip routes, defined from Red reference poses. */
 public final class TwoTipPaths {
+    private static final double FLOWER_APPROACH_MAX_SPEED = 0.3;
 
     // --- Close Paths ---
     public final Path startToGarden;
@@ -32,7 +33,7 @@ public final class TwoTipPaths {
 
         rearFlowerApproach = Paths.line(point.apply(TwoTip.REAR_FLOWER_FACING_WALL), point.apply(TwoTip.REAR_FLOWER_INTAKE))
                 .constant(point.apply(TwoTip.REAR_FLOWER_INTAKE))
-                .with(Constants.foresightConfig.maxPathSpeed.at(0.5));
+                .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
 
         // Far Routine
         farPreloadToRearFlower = Paths.curve(startPose, point.apply(TwoTip.FAR_PRELOAD_TO_REAR_FLOWER_CONTROL), point.apply(TwoTip.FAR_PRELOAD_TO_REAR_FLOWER))
@@ -58,11 +59,10 @@ public final class TwoTipPaths {
                 .linear(start, end);
     }
 
-    public static Path sideFlowerApproach(Alliance alliance) {
-        Pose start = sideFlowerLineup(alliance);
+    public static Path sideFlowerApproach(Pose start, Alliance alliance) {
         Pose end = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
         return Paths.line(start, end).constant(end)
-                .with(Constants.foresightConfig.maxPathSpeed.at(0.5));
+                .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
     }
 
     public static Path sideFlowerToFarShot(Pose start, Alliance alliance) {

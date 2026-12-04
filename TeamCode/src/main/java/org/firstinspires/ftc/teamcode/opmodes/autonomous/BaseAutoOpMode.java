@@ -143,7 +143,7 @@ public abstract class BaseAutoOpMode extends OpMode {
             }
         }
         if (started && !failed && config.allowPoseHandoff && executionMode() == AutoContext.Mode.COMPETITION) {
-            followerManager.handoffToTeleOp();
+            followerManager.handoffToTeleOp(config.alliance);
         }
     }
 
@@ -157,6 +157,10 @@ public abstract class BaseAutoOpMode extends OpMode {
         telemetry.addData("Mode", executionMode());
         telemetry.addData("State", routine.state());
         telemetry.addData("Result", routine.result());
+        if (robot != null) {
+            telemetry.addData("Intake", "%s (%d balls)",
+                    robot.intake.getMode(), robot.intake.spinner.getBallCount());
+        }
         telemetry.addData("Elapsed (s)", autoTimer.seconds());
         Pose pose = follower.pose();
         telemetry.addData("Pose (in, deg)", "%.1f, %.1f, %.1f",

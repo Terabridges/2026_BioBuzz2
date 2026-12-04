@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
+import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.control.drive.DriveControl;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.junit.After;
@@ -91,11 +92,12 @@ public class DriveBackendTest {
 
     @Test public void pedroSessionAdoptsAutoFollowerAndHasOneUpdateOwner() {
         RecordingFollower follower = new RecordingFollower();
-        new FollowerManager(map, follower).handoffToTeleOp();
+        new FollowerManager(map, follower).handoffToTeleOp(Alliance.BLUE);
         DriveManager drive = new DriveManager(DriveManager.Backend.PEDRO);
         Gamepad gamepad = new Gamepad();
         drive.initialize(map, true);
         assertTrue(drive.resumedFromAuto());
+        assertEquals(Alliance.BLUE, drive.allianceFromAuto().orElse(null));
         assertNull(follower.powers);
         drive.update();
         assertEquals(0, follower.updates);
