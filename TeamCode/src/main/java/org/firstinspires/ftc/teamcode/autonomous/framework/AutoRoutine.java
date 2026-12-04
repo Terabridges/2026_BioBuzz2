@@ -16,6 +16,8 @@ public interface AutoRoutine {
     Result result();
     String state();
 
+    default boolean hasParked() { return false; }
+
     default boolean isFinished() {
         return result() == Result.SUCCEEDED || result() == Result.TIMED_OUT
                 || result() == Result.CANCELLED;

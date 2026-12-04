@@ -14,12 +14,13 @@ public class Lights implements Subsystem {
 
     //---------------- Colors ----------------
     public static double OFF = 0.0;
+    public static double RED = 0.280;
     public static double ORANGE = 0.333;
     public static double GREEN = 0.500;
 
     //---------------- Hardware ----------------
-    private Servo lightLeft;
-    private Servo lightRight;
+    private final Servo lightLeft;
+    private final Servo lightRight;
 
     //---------------- Software ----------------
     private double lightLeftPos = Double.NaN;
@@ -29,8 +30,19 @@ public class Lights implements Subsystem {
 
     //---------------- Constructor ----------------
     public Lights(HardwareMap map) {
-        lightLeft = map.get(Servo.class, "light_left");
-        lightRight = map.get(Servo.class, "light_right");
+        this(map.get(Servo.class, "light_left"), map.get(Servo.class, "light_right"));
+    }
+
+    private Lights(Servo lightLeft, Servo lightRight) {
+        this.lightLeft = lightLeft;
+        this.lightRight = lightRight;
+    }
+
+    /** Park Only can run on a drive setup that has no indicator lights. */
+    public static Lights ifConfigured(HardwareMap map) {
+        Servo left = map.tryGet(Servo.class, "light_left");
+        Servo right = map.tryGet(Servo.class, "light_right");
+        return left == null || right == null ? null : new Lights(left, right);
     }
 
     //---------------- Core Methods ----------------

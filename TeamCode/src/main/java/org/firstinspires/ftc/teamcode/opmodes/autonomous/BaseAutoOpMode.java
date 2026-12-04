@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
+import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
 
 /**
  * Common FTC lifecycle: initialize hardware/follower, accept pre-start selection,
@@ -22,16 +23,22 @@ import org.firstinspires.ftc.teamcode.subsystems.Robot;
  * PATH_TEST initializes only the follower, excluding unrelated mechanism hardware.
  */
 public abstract class BaseAutoOpMode extends OpMode {
+    private static final boolean FLASH_LIGHTS_AFTER_PARK = true;
+    private static final long PARK_LIGHT_COLOR_NANOS = 500_000_000L;
+
     private Follower follower;
     private FollowerManager followerManager;
     private Robot robot;
     private AutoConfig config;
     private AutoRoutine routine;
     private boolean stopped;
+    private boolean routineStopped;
     private boolean started;
     private boolean failed;
     private final ElapsedTime autoTimer = new ElapsedTime();
     private long lastLoopStartNs;
+    private Lights parkedLights;
+    private long parkLightStartNs;
 
     protected abstract AutoConfig selectedConfig();
     protected abstract AutoRoutine createRoutine(AutoContext context);
@@ -52,6 +59,7 @@ public abstract class BaseAutoOpMode extends OpMode {
     @Override public final void init() {
         if (follower != null) stop();
         stopped = false;
+        routineStopped = false;
         started = false;
         failed = false;
         robot = null;
@@ -98,19 +106,32 @@ public abstract class BaseAutoOpMode extends OpMode {
     }
 
     @Override public final void loop() {
-        if (stopped) return;
+        if (stopped || (routineStopped && parkedLights == null)) return;
         long now = System.nanoTime();
         if (lastLoopStartNs != 0) {
             telemetry.addData("Loop time (ms)", "%.2f", (now - lastLoopStartNs) / 1_000_000.0);
         }
         lastLoopStartNs = now;
         try {
-            followerManager.update();
-            if (routine != null && !routine.isFinished()) routine.update();
-            if (routine != null && routine.isFinished()) {
-                stop();
-            } else if (robot != null) {
-                robot.update();
+            if (!routineStopped) {
+                followerManager.update();
+                if (routine != null && !routine.isFinished()) routine.update();
+                if (routine != null && routine.isFinished()) {
+                    boolean flash = FLASH_LIGHTS_AFTER_PARK && routine.hasParked()
+                            && executionMode() == AutoContext.Mode.COMPETITION;
+                    stopRoutine();
+                    if (flash) {
+                        parkedLights = robot == null ? Lights.ifConfigured(hardwareMap) : robot.outtake.lights;
+                        parkLightStartNs = now;
+                    }
+                } else if (robot != null) {
+                    robot.update();
+                }
+            }
+            if (parkedLights != null) {
+                long colorStep = (now - parkLightStartNs) / PARK_LIGHT_COLOR_NANOS;
+                parkedLights.setLights(colorStep % 2 == 0 ? Lights.GREEN : Lights.RED);
+                parkedLights.update();
             }
             showTelemetry();
         } catch (RuntimeException failure) {
@@ -133,6 +154,20 @@ public abstract class BaseAutoOpMode extends OpMode {
     @Override public final void stop() {
         if (stopped) return;
         stopped = true;
+        try {
+            stopRoutine();
+        } finally {
+            if (parkedLights != null) {
+                parkedLights.setLights(Lights.OFF);
+                parkedLights.update();
+                parkedLights = null;
+            }
+        }
+    }
+
+    private void stopRoutine() {
+        if (routineStopped) return;
+        routineStopped = true;
         try {
             if (routine != null) routine.stop();
         } finally {

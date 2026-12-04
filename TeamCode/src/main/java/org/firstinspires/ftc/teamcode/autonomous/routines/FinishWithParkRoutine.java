@@ -68,6 +68,7 @@ public final class FinishWithParkRoutine implements AutoRoutine {
     }
 
     @Override public Result result() { return result; }
+    @Override public boolean hasParked() { return machine.getState() == State.DONE; }
 
     @Override public String state() {
         if (result == Result.TIMED_OUT) return "Parked after shot timeout";
