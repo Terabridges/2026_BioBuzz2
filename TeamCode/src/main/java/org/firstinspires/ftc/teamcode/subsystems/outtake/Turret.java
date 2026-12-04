@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.subsystems.outtake;
 
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.PwmControl;
@@ -12,6 +13,7 @@ import org.firstinspires.ftc.teamcode.utility.Utility;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
 import org.psilynx.psikit.core.Logger;
 
+@Configurable
 public class Turret implements Subsystem {
 
     //---------------- Hardware ----------------
@@ -36,7 +38,7 @@ public class Turret implements Subsystem {
     double error;
 
 
-    private final double turretDefaultVel = 0.8; // servo units per second, 0.8 = full travel in 1.25 sec
+    private final double turretDefaultVel = 1.0; // servo units per second, 1.0 = full travel in 1 sec (480 deg/s)
     private final double turretManualVel = 0.3; // positive = counterclockwise (left)
 
     private final double turretRangeDeg = 480;
@@ -44,8 +46,34 @@ public class Turret implements Subsystem {
     private final double turretDirection = 1;
     private final double fullTurnPos = 360 / turretRangeDeg;
 
+    //---------------- Encoder (turret_left_analog) ----------------
+    // Real turret position from the servo's feedback wire. Fit from the 2026-12-04 14:23 rlog with the turret
+    // at rest: volts = encOffsetV + encVoltsPerPos * servo position. The whole 0-1 range is one sweep of the
+    // encoder (no rollover), so one reading gives the turret angle. At rest it matches the command within ~1 deg.
+    public static boolean useEncoder = true; // false = on-target check uses the commanded position only
+    public static double encOffsetV = 0.0121;
+    public static double encVoltsPerPos = 3.2202;
+    // Readings outside this window are skipped: 0 V means no wire, and a few glitch samples read up to 3.46 V.
+    // The reachable range (0.008-1) is 0.04-3.23 V.
+    private final double encMinValidV = 0.02;
+    private final double encMaxValidV = 3.35;
+    // No good reading for this long: fall back to the commanded position so auto shoot isn't stuck
+    private final double encTimeoutMs = 250;
+
+    private final double[] realSamples = new double[3]; // median of the last 3 removes single-sample jumps
+    private int realSampleCount = 0;
+    private int realSampleIndex = 0;
+    private double realPos = turretStartPos;
+    private double encVolts = 0;
+    private final ElapsedTime sinceGoodRead = new ElapsedTime();
+
     private final ElapsedTime loopTimer = new ElapsedTime();
     private double turretCurrentPos = turretStartPos;
+    // Each servo write is its own hub command: writing both turret servos every loop while tracking cost
+    // ~2.6 ms per loop (2026-12-04 rlogs). So a write that would move the turret less than this is skipped.
+    // turretCurrentPos still steps every loop; the servos can end up to this far from the command.
+    private final double writeDeadbandDeg = 0.25;
+    private double lastWrittenPos = Double.NaN;
     private double turretTargetPos = turretStartPos;
     private double turretVel = turretDefaultVel;
 
@@ -69,9 +97,16 @@ public class Turret implements Subsystem {
     }
 
     private void writeTurret(double pos){
+        writeTurret(pos, false);
+    }
+
+    private void writeTurret(double pos, boolean force){
         turretCurrentPos = clampTurret(pos);
+        if (!force && !Double.isNaN(lastWrittenPos)
+                && Math.abs(turretCurrentPos - lastWrittenPos) * turretRangeDeg < writeDeadbandDeg) return;
         turretLeft.setPosition(turretCurrentPos);
         turretRight.setPosition(turretCurrentPos+rightTurretOffset);
+        lastWrittenPos = turretCurrentPos;
     }
 
     //---------------- Methods ----------------
@@ -120,7 +155,18 @@ public class Turret implements Subsystem {
         return Double.isNaN(best) ? clampTurret(base) : best;
     }
 
+    /** The commanded (rate-limited) position. It runs ~60-80 ms ahead of the real turret. */
     public double getTurretPos(){return turretCurrentPos;}
+
+    /** True when the encoder is enabled and gave a good reading in the last encTimeoutMs. */
+    public boolean isEncoderOk(){
+        return useEncoder && realSampleCount > 0 && sinceGoodRead.milliseconds() <= encTimeoutMs;
+    }
+
+    /** Measured turret position (servo units) from the encoder, or the commanded position if it isn't working. */
+    public double getRealTurretPos(){
+        return isEncoderOk() ? realPos : turretCurrentPos;
+    }
 
     public double getTurretTargetPos(){return turretTargetPos;}
 
@@ -128,8 +174,14 @@ public class Turret implements Subsystem {
         return turretCurrentPos == turretTargetPos;
     }
 
+    /**
+     * Both the command and the real turret (encoder) within tolDeg turret degrees of the target. Without a
+     * working encoder only the command is checked. The real position is from the last update(), one loop old.
+     */
     public boolean isTurretNearTarget(double tolDeg){
-        return Math.abs(turretTargetPos - turretCurrentPos) * turretRangeDeg <= tolDeg;
+        boolean commandNear = Math.abs(turretTargetPos - turretCurrentPos) * turretRangeDeg <= tolDeg;
+        if (!commandNear || !isEncoderOk()) return commandNear;
+        return Math.abs(turretTargetPos - realPos) * turretRangeDeg <= tolDeg;
     }
 
     public double getRightTurretOffset(){return rightTurretOffset;}
@@ -146,8 +198,39 @@ public class Turret implements Subsystem {
         Logger.recordOutput("Turret/TargetPos", turretTargetPos);
         Logger.recordOutput("Turret/CommandPos", turretCurrentPos);
         Logger.recordOutput("Turret/CommandLagDeg", (turretTargetPos - turretCurrentPos) * turretRangeDeg);
-        Logger.recordOutput("Turret/EncoderVolts", turretEnc.getVoltage());
-        Logger.recordOutput("Turret/EncoderServoDeg", turretEnc.getCurrentPosition());
+        Logger.recordOutput("Turret/EncoderVolts", encVolts);
+        Logger.recordOutput("Turret/EncoderOk", isEncoderOk());
+        Logger.recordOutput("Turret/RealPos", realPos);
+        Logger.recordOutput("Turret/RealErrorDeg", (turretTargetPos - realPos) * turretRangeDeg);
+    }
+
+    private void readEncoder(){
+        double v;
+        try {
+            v = turretEnc.getVoltage();
+        } catch (RuntimeException e) {
+            return; // No analog hardware behind it (unit tests): counts as no reading
+        }
+        encVolts = v;
+        if (v < encMinValidV || v > encMaxValidV) return;
+        if (sinceGoodRead.milliseconds() > encTimeoutMs) clearRealSamples(); // don't mix in readings from before a dropout
+        realSamples[realSampleIndex] = (v - encOffsetV) / encVoltsPerPos;
+        realSampleIndex = (realSampleIndex + 1) % realSamples.length;
+        if (realSampleCount < realSamples.length) realSampleCount++;
+        realPos = median(realSamples, realSampleCount);
+        sinceGoodRead.reset();
+    }
+
+    private void clearRealSamples(){
+        realSampleCount = 0;
+        realSampleIndex = 0;
+    }
+
+    private static double median(double[] values, int count){
+        if (count == 1) return values[0];
+        if (count == 2) return (values[0] + values[1]) / 2;
+        double a = values[0], b = values[1], c = values[2];
+        return Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
     }
 
     @Override
@@ -158,12 +241,14 @@ public class Turret implements Subsystem {
     @Override
     public void init(){
         turretTargetPos = turretStartPos;
-        writeTurret(turretStartPos);
+        writeTurret(turretStartPos, true);
+        clearRealSamples(); // old readings are from before the move to the start position
         loopTimer.reset();
     }
 
     @Override
     public void update(){
+        readEncoder();
 
         dt = loopTimer.seconds();
         loopTimer.reset();

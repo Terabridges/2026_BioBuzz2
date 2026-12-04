@@ -126,7 +126,7 @@ Pedro here is the 3.x API: `follower.pose()`, `follower.manual(...)`, `ManualDri
 | `hood` | servo | Control 5 | `Shooter` |
 | `light_left`, `light_right` | goBILDA RGB lights (servo ports) | Expansion 0, 1 | `Lights` |
 | `distance_1`..`distance_4` | digital beam sensors | Expansion digital 0, 2, 4, 6 | `Spinner` |
-| `turret_left_analog` | analog (turret servo feedback) | Expansion analog 0 — **reads 0 V, see Turret** | `Turret` |
+| `turret_left_analog` | analog (turret servo feedback) | Expansion analog **1** (the second pin of the 0–1 connector) | `Turret` |
 | `pinpoint` | goBILDA Pinpoint | Control I2C **bus 1** | Pedro localizer |
 | `limelight` | Limelight 3A | USB | `Vision` |
 | `huskylens` | HuskyLens (I2C) | **not in the XML**, loaded with `tryGet` | `Vision` |
@@ -266,21 +266,33 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   **500–2500 µs**. **Servo 0–1 = 480° of turret** (one servo turn through 3:4 gears); **0.5 points straight
   back** (`turretStartAngleDeg` 180), `init()` goes there.
 - **Every move is rate-limited:** `update()` steps the commanded position toward the target at `turretVel`
-  (default **0.8 servo units/s ≈ 384°/s**, manual 0.3). *Why:* the servo takes the shortest way, so a command
+  (default **1.0 servo units/s = 480°/s**, about the servos' top speed; manual 0.3). *Why:* the servo takes the shortest way, so a command
   0.5+ ahead of the real position spins it the wrong way across 0/1. `init()` is the only direct write.
+- **Servo writes are skipped below 0.25° of turret change** (`writeDeadbandDeg`): each write is a separate hub
+  command, and writing both servos every loop while tracking cost ~2.6 ms per loop. The command still steps
+  every loop; the servos can sit up to 0.25° from it.
 - **`aimAt(angleRad)`** (robot frame, CCW+): `positionFor` maps the angle to a servo position; near forward two
   positions a full turn apart point the same way, and it picks the in-range one closest to the current
   position, so the turret only swings around at the ends of its range (a ~335° "rollover").
-- **Everything uses the *commanded* position, not the real one:** `getTurretPos()`, `isTurretAtTarget()`,
-  `isTurretNearTarget(tolDeg)` (|target − command| × 480 ≤ tol). If 0.8 is faster than the servos really
-  turn, the real turret lags and auto shoot can fire before it arrives. Real top speed is unmeasured.
-- **Feedback encoder:** `turret_left_analog` via `AbsoluteAnalogEncoder` (0–3.3 V → 0–360° of servo shaft),
-  **only logged, not used**. It **reads a flat 0 V** (2026-12-01 rlogs) — not wired where the config says. Use
-  **Turret Encoder Finder** to find the port; it also read 0 V on every analog port, so check the wiring
-  (digital vs analog port, which pin the signal is on, multimeter on the feedback wire). Planned once it works:
-  calibrate volts → turret position, use the real position for the on-target check, add lag logging.
+- **Commanded vs real position:** `getTurretPos()` and `isTurretAtTarget()` use the commanded position,
+  which runs **~70–100 ms ahead** of the real turret (a response delay, not a speed limit). At 0.8 the
+  servos kept up; at 1.0 (2026-12-04 14:41 rlog) the real turret moved 420–540°/s against 480–530 commanded,
+  so 1.0 is about their top speed, and full-speed moves run 30–70° behind. `getRealTurretPos()` is the measured one.
+- **`isTurretNearTarget(tolDeg)` needs both** the command **and** the real turret within `tolDeg` turret
+  degrees of the target (auto shoot uses 9°). Without a working encoder it checks only the command. The real
+  position comes from the previous `update()` (one loop old).
+- **Feedback encoder** (`turret_left_analog`, read in `Turret.update()`): **volts = `encOffsetV` (0.0121) +
+  `encVoltsPerPos` (3.2202) × servo position**, fit from the 2026-12-04 14:23 rlog at rest. The whole 0–1
+  range (480° of turret) is one encoder sweep with no rollover. At rest it matches the command within ~0.4°
+  (median; 90% under 0.8°). Readings jump 20–60° for single samples while moving, so the real position is the
+  **median of the last 3 good readings**. Readings outside 0.02–3.35 V are skipped (0 V = no wire; a few
+  glitches read up to 3.46 V). With no good reading for 250 ms, `isEncoderOk()` is false and everything falls
+  back to the command. Panels: `Turret.useEncoder` (true), `encOffsetV`, `encVoltsPerPos`. Recalibrate if the
+  servo horn or gear mesh is moved.
 - Logs `Turret/TargetPos`, `Turret/CommandPos`, `Turret/CommandLagDeg`, `Turret/EncoderVolts`,
-  `Turret/EncoderServoDeg`; `Outtake` adds `Outtake/AutoFiring`, `ManualFiring`, `TurretNearTarget`.
+  `Turret/EncoderOk`, `Turret/RealPos`, `Turret/RealErrorDeg` ((target − real) × 480); `Outtake` adds
+  `Outtake/AutoFiring`, `ManualFiring`, `TurretNearTarget`. TeleOp telemetry's `Turret` line shows the real
+  position.
 - Assembly: [turret-servo-assembly-aligner.md](turret-servo-assembly-aligner.md). The Aligner/Verifier
   OpModes use old device names (`turretL`, `turretR`, `turretAnalog`, `floodgate`) that aren't in
   `ivy_config.xml`, so they crash on this robot until updated.
@@ -367,10 +379,13 @@ code, and ask before assigning empty buttons.
 - **Target Cell** (gamepad 1 D-pad down): the robot can't see which Cell is open, so the driver picks it. It
   doesn't change aiming; it only blocks auto shoot unless the Cell on the robot's half is the target.
 - **Auto shoot** fires when: ≥ 1 ball, the robot's-half Cell is the target, in the zone, RPM within
-  `rpmTolerance` (50), and turret within `turretToleranceDeg` (3°, commanded). **Then it dumps every ball**
+  `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command and encoder). **Then it dumps every ball**
   without rechecking RPM/turret (RPM dips after each ball), until empty, out of zone, target switched, or off.
-- **Manual shot (hold Y):** turns the flywheel on and fires while held once RPM is within tolerance. **It
-  ignores ball count, zone, and turret aim**, so it can fire mid-rollover.
+- **Manual shot (hold Y):** turns the flywheel on and starts firing once RPM is within tolerance **and the
+  turret is within `manualTurretToleranceDeg` (**40°**, command and encoder)**; then it fires until Y is let go
+  (neither rechecked). Ignores ball count and zone. Telemetry shows what it's waiting on. *Why 40°, looser than
+  auto:* manual should almost always fire, and only hold off when the turret is way off, e.g. mid-rollover
+  (one manual shot in the 2026-12-04 logs fired 190° off).
 - `isFiring()` is what makes `Intake` open the blocker and feed.
 
 ## 10. Autonomous
@@ -411,18 +426,28 @@ code, and ask before assigning empty buttons.
 
 ## 12. Logging
 
+- **PsiKit costs almost no loop time:** its ~8.7 ms per loop is mostly the bulk read, which is needed anyway.
+  With it turned off the full loop was still 20–30 ms (vs 20–27 ms with it), so keep it on for the rlogs.
+  The loop is mostly hardware calls: bulk read ~6 ms, drive update (Pinpoint I2C + 4 motors) 6–10 ms,
+  outtake 2.5–5 ms; each motor/servo write is ~0.5–1.5 ms.
 - PsiKit (`@PsiKitAutoLog`, rlog port 5802) writes RLOGs to `/sdcard/FIRST/PsiKit/` on the Control Hub
   (pull with adb). It logs hardware reads every loop (e.g. `HardwareMap/flywheel/currentPos`) plus the
-  `recordOutput` keys listed in the mechanism sections and `Pinpoint/*`, `Localization/*`.
+  `recordOutput` keys listed in the mechanism sections. MainTeleOp also logs the robot pose and velocity every
+  loop: `Robot/X`, `Robot/Y`, `Robot/HeadingDeg`, `Robot/Vx`, `Robot/Vy`, `Robot/Speed` (in/s),
+  `Robot/TurnRateDeg` (deg/s). (`PoseLogging`'s `Pinpoint/*`, `Localization/*` are only used by Intake Drive
+  Hold Test.) Gamepads are logged as `/DriverStation/Joystick0|1/AxisValues` (6 big-endian floats: left x,
+  left y, left trigger, right trigger, right x, right y — order inferred from the data) plus buttons.
 - RLOG v2 format (for writing a parser): version byte 2; record type 0 = timestamp (big-endian double),
   1 = key definition (short id, short len, key, short type-len, type), 2 = value (short id, unsigned short len,
   bytes).
 
 ## 13. Known issues and TODOs
 
-- **Turret encoder reads 0 V** — find the wire (section 8, Turret). Until then the on-target check is commanded
-  position only, and the turret's real speed vs 0.8 is unknown.
-- **Manual shots don't wait for the turret** (offered fix: require `isTurretNearTarget` too).
+- **The encoder-based turret on-target check is untried on the robot.** Watch whether auto shoot now waits
+  noticeably longer (it can't fire while the robot turns fast), and check `Turret/RealErrorDeg` in the rlog.
+- **The 40° manual-shot turret check is untried on the robot** (it should only hold off during rollovers
+  and very fast turns). A servo-delay lead (aim the command ahead by aim rate × ~60–90 ms) was simulated to raise
+  on-target time at 30–120°/s from ~0–10% to ~40–50%; not done.
 - **Beam sensors:** the count once read 4 all the time (sensors on unwired ports, now 0/2/4/6), and in the
   2026-11-29 logs `distance_1` read blocked the whole time. Recheck with Intake Sensor Test and confirm
   `getState()` true = blocked.

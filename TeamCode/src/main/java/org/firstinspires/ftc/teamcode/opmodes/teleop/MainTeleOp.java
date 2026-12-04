@@ -187,6 +187,7 @@ public class MainTeleOp extends OpMode {
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/OuttakeLog")) {
             robot.outtake.logPsiKitData(); // Turret commanded vs encoder, firing flags
+            logMotion();
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Telemetry")) {
             updateTelemetry(now, previousLoopStartNs);
@@ -238,6 +239,20 @@ public class MainTeleOp extends OpMode {
             }
             if (drive != null) drive.stop();
         }
+    }
+
+    /** Robot pose and velocity in the rlog (team frame: inches, in/s, degrees), e.g. to check turret error vs speed. */
+    private void logMotion() {
+        Pose pose = drive.follower().pose();
+        Logger.recordOutput("Robot/X", pose.x());
+        Logger.recordOutput("Robot/Y", pose.y());
+        Logger.recordOutput("Robot/HeadingDeg", Math.toDegrees(pose.heading()));
+        Velocity velocity = drive.follower().velocity();
+        if (velocity == null) return;
+        Logger.recordOutput("Robot/Vx", velocity.vx);
+        Logger.recordOutput("Robot/Vy", velocity.vy);
+        Logger.recordOutput("Robot/Speed", Math.hypot(velocity.vx, velocity.vy));
+        Logger.recordOutput("Robot/TurnRateDeg", Math.toDegrees(velocity.omega));
     }
 
     private void addVelocityTelemetry(Pose pose) {
