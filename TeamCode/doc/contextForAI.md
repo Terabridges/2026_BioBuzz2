@@ -355,19 +355,21 @@ code, and ask before assigning empty buttons.
 | --- | --- |
 | Start | Switch alliance, in INIT or during the match |
 | X / A | **INIT:** pick the close / far start corner. **Match:** reset the pose to the close / far corner and clear offsets |
-| Y | Recalibrate the Pinpoint gyro (drive held 0.5 s; robot must be still) |
+| Y | Switch target Cell close ↔ far (same as gamepad 1 D-pad down) |
+| Back | Recalibrate the Pinpoint gyro (drive held 0.5 s; robot must be still) |
 | D-pad up / down | Hood offset ±0.01 |
-| D-pad left / right | Turret offset ±1° (left = CCW) |
+| D-pad left / right | Turret offset ±1° (left = CCW); starts at +5° (`OuttakeControl.turretOffsetStartDeg`) |
 | RB / LB | RPM offset ±25 |
-| B | Clear offsets |
+| B | Clear offsets (turret offset returns to +5°) |
 
 - **Alliance and start corner** are `private static` in MainTeleOp (start red, close), so they're remembered
   until the Robot Controller app restarts. The alliance isn't passed from auto.
 - **Start pose without auto** (`startPose()`): red close is `startX/startY/startHeadingDeg` (8.58, 9.19, 90°);
   blue mirrors x, far mirrors y (heading −90°). Matches `FieldPoses.allianceCorner(alliance, far)`, which the
   match resets use. After an auto the handed-off pose is kept.
-- **Gyro recalibrate** (`recalibrateIMU()`) sets a new gyro zero but doesn't fix heading error already built
-  up, so press it **with X or A** in the corner.
+- **Gyro recalibrate** (gamepad 2 Back, `recalibrateIMU()`; was Y until 2026-12-05) sets a new gyro zero but
+  doesn't fix heading error already built up, so press it **with X or A** in the corner. X/A alone only set
+  the pose.
 - Telemetry goes to Panels + Driver Station every 200 ms. Loop sections are timed with PsiKit
   `Logger.timeMs` under `LoopTimes (ms)/...`.
 

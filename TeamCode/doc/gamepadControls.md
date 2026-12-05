@@ -31,8 +31,8 @@
 # Booleans
 * A: In INIT: start in the far corner (used when no auto ran first). During the match: reset pose, far corner (our side wall, back against the rear wall, facing the audience), and clear offsets
 * X: In INIT: start in the close corner (the default). During the match: reset pose, close corner (our side wall, back against the audience wall, facing away from the audience), and clear offsets
-* Y: Recalibrate the Pinpoint gyro (robot held still 0.5 s; press with X or A in the corner to fix heading too)
-* B: clear offsets
+* Y: Switch target Cell (close / far), same as gamepad 1 Down
+* B: clear offsets (turret offset goes back to +5°, its starting value)
 * Down: offset hood down
 * Left: offset turret left
 * Up: offset hood up
@@ -41,7 +41,7 @@
 * RBump: offset rpm up
 * LStickButton:
 * RStickButton:
-* Back:
+* Back: Recalibrate the Pinpoint gyro (robot held still 0.5 s; press with X or A in the corner to fix heading too)
 * Start: Switch alliance (red / blue). Works in INIT and during the match; remembered until the app restarts
 
 # 0 - 1 Values

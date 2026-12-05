@@ -45,7 +45,8 @@ import java.util.List;
  *   Start     switch alliance (red / blue), in INIT or during the match   here
  *   X / A     in INIT: select a close / far start corner, overriding an inherited pose   here
  *             during the match: reset the pose to the close / far corner, clear the shot offsets
- *   Y         recalibrate the Pinpoint gyro (drive held still 0.5 s)          here
+ *   Y         switch target Cell (close / far), same as gamepad 1 D-pad down   OuttakeControl
+ *   Back      recalibrate the Pinpoint gyro (drive held still 0.5 s)          here
  *   D-pad, bumpers, B    shot offsets                OuttakeControl
  * </pre>
  */
@@ -161,6 +162,7 @@ public class MainTeleOp extends OpMode {
         switchAlliance.wasPressed = gamepad2.start;
         resetClose.wasPressed = gamepad2.x;
         resetFar.wasPressed = gamepad2.a;
+        recalibrateImu.wasPressed = gamepad2.back;
         driveControl = new DriveControl(drive.drive(), gamepad1, USE_RATES, START_FIELD_CENTRIC);
         driveControl.setFieldCentricFlipped(alliance == Alliance.BLUE);
         previousPanelsIntervalMs = panelsTelemetry.getUpdateInterval();
@@ -179,7 +181,7 @@ public class MainTeleOp extends OpMode {
         switchAlliance.update(gamepad2.start);
         resetClose.update(gamepad2.x);
         resetFar.update(gamepad2.a);
-        recalibrateImu.update(gamepad2.y);
+        recalibrateImu.update(gamepad2.back);
 
         // Each block logs its time to PsiKit under "LoopTimes (ms)/..." (no-op without PsiKit)
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/DriveControl")) {

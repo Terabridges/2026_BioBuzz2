@@ -33,6 +33,7 @@ import org.psilynx.psikit.core.Logger;
  *       count and the zone. Letting go stops it
  *   D-pad down   switch the target Cell (the one that's open): close (y < 72) or far. Starts on close
  * Gamepad 2 (offsets for when shots land a bit off)
+ *   Y                    switch the target Cell, same as gamepad 1 D-pad down
  *   D-pad up / down      hood offset
  *   D-pad left / right   turret offset
  *   RB / LB              RPM offset up / down
@@ -49,6 +50,8 @@ public class OuttakeControl implements Control {
     public static double rpmOffsetStep = 25;
     public static double hoodOffsetStep = 0.01;
     public static double turretOffsetStepDeg = 1;
+    // Turret offset at the start of TeleOp and after clearing offsets
+    public static double turretOffsetStartDeg = 5;
 
     //---------------- Software ----------------
     private final Outtake outtake;
@@ -61,7 +64,7 @@ public class OuttakeControl implements Control {
 
     private double rpmOffset = 0;
     private double hoodOffset = 0;
-    private double turretOffsetDeg = 0; // positive = counterclockwise (left)
+    private double turretOffsetDeg = turretOffsetStartDeg; // positive = counterclockwise (left)
 
     private final List<Supplier<Boolean>> suppliers;
     private final List<Consumer<Boolean>> consumers;
@@ -81,6 +84,7 @@ public class OuttakeControl implements Control {
         connect(() -> gp1.x, this::toggleAutoShoot);
         connect(() -> gp1.y, this::startManualShot, () -> manualHeld = false);
         connect(() -> gp1.dpad_down, this::toggleTargetCell);
+        connect(() -> gp2.y, this::toggleTargetCell);
         connect(() -> gp2.dpad_up, () -> hoodOffset += hoodOffsetStep);
         connect(() -> gp2.dpad_down, () -> hoodOffset -= hoodOffsetStep);
         connect(() -> gp2.dpad_left, () -> turretOffsetDeg += turretOffsetStepDeg);
@@ -130,7 +134,7 @@ public class OuttakeControl implements Control {
     public void clearOffsets() {
         rpmOffset = 0;
         hoodOffset = 0;
-        turretOffsetDeg = 0;
+        turretOffsetDeg = turretOffsetStartDeg;
     }
 
     //---------------- Methods ----------------
