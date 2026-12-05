@@ -20,6 +20,7 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
     private boolean previousRight;
     private boolean previousA;
     private boolean previousB;
+    private boolean previousX;
 
     @Override protected final void resetSelection() {
         menu.reset();
@@ -29,6 +30,7 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         previousRight = false;
         previousA = false;
         previousB = false;
+        previousX = false;
     }
 
     @Override protected final boolean usesRobot() {
@@ -42,12 +44,14 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         else if (gamepad1.dpad_up && !previousUp) menu.move(-1);
         else if (gamepad1.dpad_left && !previousLeft) menu.adjustWait(-1);
         else if (gamepad1.dpad_right && !previousRight) menu.adjustWait(1);
+        else if (gamepad1.x && !previousX) menu.cycleParkSpot();
         previousUp = gamepad1.dpad_up;
         previousDown = gamepad1.dpad_down;
         previousLeft = gamepad1.dpad_left;
         previousRight = gamepad1.dpad_right;
         previousA = gamepad1.a;
         previousB = gamepad1.b;
+        previousX = gamepad1.x;
     }
 
     @Override protected final AutoConfig selectedConfig() {
@@ -73,6 +77,7 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
             telemetry.addData("READY - Start runs", menu.selected().config.selectionLabel());
         }
         telemetry.addLine("D-pad up/down: browse | A: enter/confirm | B: back");
+        if (menu.isRoutineConfirmed()) telemetry.addLine("X: cycle park spot");
         if (executionMode() == AutoContext.Mode.PATH_TEST) {
             telemetry.addLine("Path tests skip mechanisms.");
         }
@@ -83,6 +88,7 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
             } else if (config.hasPartnerWait()) {
                 telemetry.addData("Partner wait at Garden", "%d s (D-pad left/right)", config.partnerWaitSeconds);
             }
+            telemetry.addData("Park spot", "%s (X)", config.parkSpot.label);
         }
     }
 }

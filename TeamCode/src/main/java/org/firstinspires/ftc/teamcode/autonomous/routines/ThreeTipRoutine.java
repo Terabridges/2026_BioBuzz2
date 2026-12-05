@@ -224,7 +224,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
                 // --- PARK & END ---
                 .state(State.TO_PARK)
-                .onEnter(() -> ParkPaths.followFromCurrentPose(follower, context.config.alliance))
+                .onEnter(() -> ParkPaths.followFromCurrentPose(follower, context.config.alliance,
+                        context.config.parkSpot))
                 .transition(() -> !flowerRamp.isRaisePending() && canAdvanceAfterDrive(), State.DONE)
                 .state(State.DONE)
                 .build();

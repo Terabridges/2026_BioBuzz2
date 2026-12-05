@@ -26,6 +26,13 @@
 * RStickX: Movement
 * RStickY: Movement
 
+# AUTO INIT (gamepad 1, Auto Select / Auto Path Test)
+* Up / Down: browse
+* A: enter / confirm
+* B: back
+* Left / Right: after a routine is confirmed, change its wait (hive or partner wait, if it has one)
+* X: after a routine is confirmed, cycle the park spot in the Loading Zone: Bottom (audience end) → Middle → Top (rear end). Middle is the default
+
 # GAMEPAD 2
 
 # Booleans

@@ -27,6 +27,7 @@ public final class AutoMenu {
     private AutoConfig selectedConfig;
     private Integer adjustedHiveWaitSeconds;
     private Integer adjustedPartnerWaitSeconds;
+    private ParkSpot adjustedParkSpot;
     private boolean confirmed;
     private boolean routineConfirmed;
 
@@ -48,6 +49,7 @@ public final class AutoMenu {
         selectedConfig = selected.config;
         adjustedHiveWaitSeconds = null;
         adjustedPartnerWaitSeconds = null;
+        adjustedParkSpot = null;
         confirmed = false;
         routineConfirmed = false;
     }
@@ -99,6 +101,13 @@ public final class AutoMenu {
         }
     }
 
+    /** Cycles Bottom -> Middle -> Top for the confirmed routine; the choice carries to later picks. */
+    public void cycleParkSpot() {
+        if (!routineConfirmed) return;
+        adjustedParkSpot = selectedConfig.parkSpot.next();
+        selectedConfig = selectedConfig.withParkSpot(adjustedParkSpot);
+    }
+
     private static int adjustedWait(int seconds, int direction) {
         return Math.max(0, Math.min(MAX_WAIT_SECONDS, seconds + direction));
     }
@@ -123,6 +132,7 @@ public final class AutoMenu {
             if (selectedConfig.hasPartnerWait() && adjustedPartnerWaitSeconds != null) {
                 selectedConfig = selectedConfig.withPartnerWaitSeconds(adjustedPartnerWaitSeconds);
             }
+            if (adjustedParkSpot != null) selectedConfig = selectedConfig.withParkSpot(adjustedParkSpot);
             confirmed = true;
             routineConfirmed = true;
         }

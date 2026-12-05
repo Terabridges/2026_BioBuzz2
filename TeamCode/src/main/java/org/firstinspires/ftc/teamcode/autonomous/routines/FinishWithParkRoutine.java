@@ -26,7 +26,8 @@ public final class FinishWithParkRoutine implements AutoRoutine {
                     if (!precedingRoutine.isFinished()) precedingRoutine.update();
                 })
                 .transition(this::readyToPark, State.PARKING, () ->
-                        ParkPaths.followFromCurrentPose(context.follower, context.config.alliance))
+                        ParkPaths.followFromCurrentPose(context.follower, context.config.alliance,
+                                context.config.parkSpot))
                 .state(State.PARKING)
                 .transition(() -> !context.follower.isBusy(), State.DONE)
                 .state(State.DONE)

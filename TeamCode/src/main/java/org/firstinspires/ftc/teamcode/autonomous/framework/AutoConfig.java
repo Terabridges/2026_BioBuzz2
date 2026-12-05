@@ -18,6 +18,7 @@ public final class AutoConfig {
     public final boolean allowPoseHandoff;
     public final int maxHiveWaitSeconds;
     public final int partnerWaitSeconds;
+    public final ParkSpot parkSpot;
 
     public AutoConfig(String name, Alliance alliance, StartSide startSide, Pose startPose) {
         this(name, alliance, startSide, startPose, true);
@@ -26,11 +27,12 @@ public final class AutoConfig {
     /** Disable handoff for a placeholder pose or a diagnostic placement. */
     public AutoConfig(String name, Alliance alliance, StartSide startSide, Pose startPose,
                       boolean allowPoseHandoff) {
-        this(name, alliance, startSide, startPose, allowPoseHandoff, NO_WAIT, NO_WAIT);
+        this(name, alliance, startSide, startPose, allowPoseHandoff, NO_WAIT, NO_WAIT, ParkSpot.MIDDLE);
     }
 
     private AutoConfig(String name, Alliance alliance, StartSide startSide, Pose startPose,
-                       boolean allowPoseHandoff, int maxHiveWaitSeconds, int partnerWaitSeconds) {
+                       boolean allowPoseHandoff, int maxHiveWaitSeconds, int partnerWaitSeconds,
+                       ParkSpot parkSpot) {
         this.name = Objects.requireNonNull(name);
         this.alliance = Objects.requireNonNull(alliance);
         this.startSide = Objects.requireNonNull(startSide);
@@ -38,6 +40,7 @@ public final class AutoConfig {
         this.allowPoseHandoff = allowPoseHandoff;
         this.maxHiveWaitSeconds = maxHiveWaitSeconds;
         this.partnerWaitSeconds = partnerWaitSeconds;
+        this.parkSpot = Objects.requireNonNull(parkSpot);
     }
 
     public boolean hasHiveWait() { return maxHiveWaitSeconds != NO_WAIT; }
@@ -50,12 +53,19 @@ public final class AutoConfig {
 
     public AutoConfig withMaxHiveWaitSeconds(int seconds) {
         if (seconds < 0) throw new IllegalArgumentException("Hive wait must be nonnegative");
-        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff, seconds, partnerWaitSeconds);
+        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff,
+                seconds, partnerWaitSeconds, parkSpot);
     }
 
     public AutoConfig withPartnerWaitSeconds(int seconds) {
         if (seconds < 0) throw new IllegalArgumentException("Partner wait must be nonnegative");
-        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff, maxHiveWaitSeconds, seconds);
+        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff,
+                maxHiveWaitSeconds, seconds, parkSpot);
+    }
+
+    public AutoConfig withParkSpot(ParkSpot spot) {
+        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff,
+                maxHiveWaitSeconds, partnerWaitSeconds, spot);
     }
 
     public String selectionLabel() {

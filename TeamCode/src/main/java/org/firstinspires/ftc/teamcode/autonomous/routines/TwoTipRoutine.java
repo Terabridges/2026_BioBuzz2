@@ -269,7 +269,8 @@ public final class TwoTipRoutine implements AutoRoutine {
                         State.TO_PARK)
 
                 .state(State.TO_PARK)
-                .onEnter(() -> ParkPaths.followFromCurrentPose(follower, context.config.alliance))
+                .onEnter(() -> ParkPaths.followFromCurrentPose(follower, context.config.alliance,
+                        context.config.parkSpot))
                 .transition(() -> !follower.isBusy() && !flowerRamp.isRaisePending(), State.DONE)
                 .state(State.DONE)
                 .build();

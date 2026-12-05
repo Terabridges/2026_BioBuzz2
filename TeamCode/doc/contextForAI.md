@@ -393,7 +393,20 @@ code, and ask before assigning empty buttons.
 ## 10. Autonomous
 
 - **Entry points:** "Auto Select" (competition) and "Auto Path Test" (paths only, no `Robot`). Both use
-  `AutoCatalog`. Menu: D-pad browses, A confirms, B back.
+  `AutoCatalog`. Menu: D-pad browses, A confirms, B back. After a routine is confirmed: D-pad left/right
+  changes its wait (hive or partner, if it has one), and **X cycles the park spot** (`ParkSpot`: Bottom =
+  audience end, Middle (default), Top = rear end; same field direction for both alliances). The wait and park
+  choices carry over if another routine is picked.
+- **Park** (`ParkPaths.parkPose`): x from `FieldPoses.RED_PARK` (~6.6 in. of the robot inside the zone).
+  Bottom/Top move the robot along the zone so only `PARK_ZONE_OVERLAP_INCHES` (5) of its length is inside,
+  leaving most of the 23 in. zone for the partner. Red y: 93.3 / 108 / 122.7; blue y: 21.3 / 36 / 50.7.
+- **Park route** (`ParkPaths.plan`, planned in the Red frame, Blue rotated): at Bottom/Top the rest of the
+  zone is treated as a partner robot (18 in. square against the wall, 2 in. past our parked robot). The direct
+  route (via the side-Flower clearance point (36, 60) when starting in the audience half) is checked by
+  sweeping our footprint along the Bezier with linear heading. If it would hit the partner (1 in. clearance),
+  the route becomes a curve out to an entry point level with the park spot (~32 in. from the wall) and a
+  straight slide in at the park heading (`Paths.path(curve, line)`). Starting past the partner's far end, the
+  curve first swings out at that end, pushed farther out until it clears. Plot: `doc/park-paths.png`.
 - Selection: alliance → start side (`AUDIENCE` / `REAR`) → routine. `AutoConfig` holds the start pose; every
   entry needs its own pose (no automatic mirroring).
 - **Registered:** **Two Tip** (red, audience side): shoot preload → Garden collect → cross field → shoot →
