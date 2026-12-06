@@ -29,8 +29,14 @@ public class Turret implements Subsystem {
 
     private final double turretPwmMinUs = 500; // are these the right limits?
     private final double turretPwmMaxUs = 2500;
-    private final double turretMinPos = 0;
-    private final double turretMaxPos = 1;
+    // Servo 0-1 is the servo's whole turn, so its position sensor wraps right past both ends (the encoder
+    // wraps at about -0.004 and 1.021). If the turret is carried past the wrap (2026-12-05 12:05 rlog: at
+    // 0.98 during a fast clockwise robot turn), the servo thinks it is at the other end, drives the wrong way
+    // and stalls until pushed back by hand. Both servos stay this far inside the ends. 0.04-0.96 is still
+    // ~440 deg of turret, more than a full turn, so every direction stays reachable.
+    private final double turretEndMargin = 0.04;
+    private final double turretMinPos = turretEndMargin;
+    private final double turretMaxPos = 1 - turretEndMargin;
     private final double turretStartPos = 0.5;
 
     double dt;

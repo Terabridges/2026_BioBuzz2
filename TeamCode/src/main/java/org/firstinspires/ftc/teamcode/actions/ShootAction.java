@@ -5,6 +5,7 @@ import com.sfdev.assembly.state.StateMachine;
 import com.sfdev.assembly.state.StateMachineBuilder;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import java.util.function.BooleanSupplier;
+import java.util.function.DoubleSupplier;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 
@@ -12,6 +13,9 @@ import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 @Configurable
 public final class ShootAction implements Action {
     public static double postPathDelaySeconds = 0.5;
+    // Wait before the auto preload shot. The first shot after power-on / on a fresh battery was
+    // inconsistent; this gives the flywheel time to settle before feeding. Not counted in the timeout.
+    public static double preloadDelaySeconds = 2.0;
     private static final double EMPTY_CONFIRM_SECONDS = 0.2;
     private enum Phase { WAITING_FOR_FEED, FEEDING, CONFIRMING_EMPTY, DONE }
 
@@ -19,7 +23,7 @@ public final class ShootAction implements Action {
     private final Intake intake;
     private final BooleanSupplier feedingAllowed;
     private final double timeoutSeconds;
-    private final BooleanSupplier usePostPathDelay;
+    private final DoubleSupplier startDelaySeconds;
     private final ElapsedTime timer = new ElapsedTime();
     private final ElapsedTime emptyTimer = new ElapsedTime();
     private final StateMachine machine;
@@ -32,7 +36,14 @@ public final class ShootAction implements Action {
 
     public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                        double timeoutSeconds, boolean skipEmptyBatch) {
-        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, () -> false);
+        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, () -> 0);
+    }
+
+    /** The auto preload shot: waits {@link #preloadDelaySeconds} before feeding. */
+    public static ShootAction preload(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
+                                      double timeoutSeconds) {
+        return new ShootAction(outtake, intake, feedingAllowed, timeoutSeconds, false,
+                () -> preloadDelaySeconds);
     }
 
     public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
@@ -42,11 +53,12 @@ public final class ShootAction implements Action {
 
     public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
                                         boolean skipEmptyBatch, BooleanSupplier usePostPathDelay) {
-        return new ShootAction(outtake, intake, () -> true, timeoutSeconds, skipEmptyBatch, usePostPathDelay);
+        return new ShootAction(outtake, intake, () -> true, timeoutSeconds, skipEmptyBatch,
+                () -> usePostPathDelay.getAsBoolean() ? postPathDelaySeconds : 0);
     }
 
     private ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
-                        double timeoutSeconds, boolean skipEmptyBatch, BooleanSupplier usePostPathDelay) {
+                        double timeoutSeconds, boolean skipEmptyBatch, DoubleSupplier startDelaySeconds) {
         if (!Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Shooting requires a positive, finite timeout");
         }
@@ -54,7 +66,7 @@ public final class ShootAction implements Action {
         this.intake = intake;
         this.feedingAllowed = feedingAllowed;
         this.timeoutSeconds = timeoutSeconds;
-        this.usePostPathDelay = usePostPathDelay;
+        this.startDelaySeconds = startDelaySeconds;
         machine = new StateMachineBuilder()
                 .state(Phase.WAITING_FOR_FEED)
                 .transition(() -> (skipEmptyBatch || outtake.isAutomaticFiring()) && !hasBalls(),
@@ -73,9 +85,8 @@ public final class ShootAction implements Action {
     private boolean hasBalls() { return intake.spinner.getBallCount() > 0; }
 
     @Override public void start() {
-        double configuredDelay = postPathDelaySeconds;
-        delaySeconds = usePostPathDelay.getAsBoolean() && Double.isFinite(configuredDelay)
-                ? Math.max(0, configuredDelay) : 0;
+        double configuredDelay = startDelaySeconds.getAsDouble();
+        delaySeconds = Double.isFinite(configuredDelay) ? Math.max(0, configuredDelay) : 0;
         timer.reset();
         machine.setState(Phase.WAITING_FOR_FEED);
         machine.start();

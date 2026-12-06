@@ -34,7 +34,7 @@ public final class ShootPreloadRoutine implements AutoRoutine {
         enableShooting = context.mechanismAction(robot ->
                 new EnableShootingAction(robot.outtake, context.config.alliance, targetCell));
         shoot = context.mechanismAction(robot ->
-                new ShootAction(robot.outtake, robot.intake, this::isSettled, SHOT_TIMEOUT_SECONDS));
+                ShootAction.preload(robot.outtake, robot.intake, this::isSettled, SHOT_TIMEOUT_SECONDS));
     }
 
     @Override public void start() {

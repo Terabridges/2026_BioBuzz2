@@ -265,6 +265,11 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 - **Two servos on one gear**, `turret_left` / `turret_right` (right = left − 0.008). PWM range extended to
   **500–2500 µs**. **Servo 0–1 = 480° of turret** (one servo turn through 3:4 gears); **0.5 points straight
   back** (`turretStartAngleDeg` 180), `init()` goes there.
+- **Both servos stay 0.04 inside each end** (`turretEndMargin`; left 0.048–0.96, right 0.04–0.952, ~440° of
+  turret). *Why:* 0 and 1 sit right at the servo's own position-sensor wrap (the encoder wraps at about −0.004 and
+  1.021). When the turret was carried past it (2026-12-05 12:05 rlog: at 0.98 during a ~150°/s clockwise robot
+  turn, the encoder jumped from 3.15 V to 0.28 V in one loop), the servo thought it was at the other end, drove
+  the wrong way and stalled until pushed back by hand. Don't widen the range back to 0–1.
 - **Every move is rate-limited:** `update()` steps the commanded position toward the target at `turretVel`
   (default **1.0 servo units/s = 480°/s**, about the servos' top speed; manual 0.3). *Why:* the servo takes the shortest way, so a command
   0.5+ ahead of the real position spins it the wrong way across 0/1. `init()` is the only direct write.
@@ -358,9 +363,9 @@ code, and ask before assigning empty buttons.
 | Y | Switch target Cell close ↔ far (same as gamepad 1 D-pad down) |
 | Back | Recalibrate the Pinpoint gyro (drive held 0.5 s; robot must be still) |
 | D-pad up / down | Hood offset ±0.01 |
-| D-pad left / right | Turret offset ±1° (left = CCW); starts at +5° (`OuttakeControl.turretOffsetStartDeg`) |
+| D-pad left / right | Turret offset ±1° (left = CCW) |
 | RB / LB | RPM offset ±25 |
-| B | Clear offsets (turret offset returns to +5°) |
+| B | Clear offsets |
 
 - **Alliance and start corner** are `private static` in MainTeleOp (start red, close), so they're remembered
   until the Robot Controller app restarts. The alliance isn't passed from auto.
@@ -417,6 +422,10 @@ code, and ask before assigning empty buttons.
   `context.mechanismAction(robot -> ...)` so Path Test can skip them; such routines need `requiresRobot = true`.
 - Actions: `ShootAction` (spin up, wait for ready, feed a batch; ball count = done), `CollectAction` (collect to
   a ball count), `EnableShootingAction` (aim + spin up continuously).
+- **Preload shot waits 2 s before feeding** (`ShootAction.preload`, Panels `ShootAction.preloadDelaySeconds`),
+  in Two Tip, Three Tip and Preload + Park; the flywheel spins up during the wait and the 5 s shot timeout starts
+  after it. *Why:* the first shot after power-on / on a fresh battery was inconsistent (2026-12-05). After-path
+  shots keep their own 0.5 s wait (`postPathDelaySeconds`).
 - To add an auto: measure the start pose into `FieldPoses`, add a paths class, a routine with its own state
   machine and timeouts, then register it in `AutoCatalog.ENTRIES`.
 
@@ -458,6 +467,9 @@ code, and ask before assigning empty buttons.
 
 ## 13. Known issues and TODOs
 
+- **The 0.04 turret end margin is untried on the robot.** Check that the lockup (Turret section) is gone: in
+  the rlog, `Turret/EncoderVolts` should never jump between ~3.2 V and ~0.3 V. If it still happens during fast
+  turns, widen `turretEndMargin`.
 - **The encoder-based turret on-target check is untried on the robot.** Watch whether auto shoot now waits
   noticeably longer (it can't fire while the robot turns fast), and check `Turret/RealErrorDeg` in the rlog.
 - **The 40° manual-shot turret check is untried on the robot** (it should only hold off during rollovers

@@ -50,8 +50,6 @@ public class OuttakeControl implements Control {
     public static double rpmOffsetStep = 25;
     public static double hoodOffsetStep = 0.01;
     public static double turretOffsetStepDeg = 1;
-    // Turret offset at the start of TeleOp and after clearing offsets
-    public static double turretOffsetStartDeg = 5;
 
     //---------------- Software ----------------
     private final Outtake outtake;
@@ -64,7 +62,7 @@ public class OuttakeControl implements Control {
 
     private double rpmOffset = 0;
     private double hoodOffset = 0;
-    private double turretOffsetDeg = turretOffsetStartDeg; // positive = counterclockwise (left)
+    private double turretOffsetDeg = 0; // positive = counterclockwise (left)
 
     private final List<Supplier<Boolean>> suppliers;
     private final List<Consumer<Boolean>> consumers;
@@ -134,7 +132,7 @@ public class OuttakeControl implements Control {
     public void clearOffsets() {
         rpmOffset = 0;
         hoodOffset = 0;
-        turretOffsetDeg = turretOffsetStartDeg;
+        turretOffsetDeg = 0;
     }
 
     //---------------- Methods ----------------

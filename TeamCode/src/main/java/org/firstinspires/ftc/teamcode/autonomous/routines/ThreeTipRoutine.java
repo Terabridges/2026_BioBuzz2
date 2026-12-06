@@ -113,7 +113,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
             sideFlowerToShootPath = paths.farSideFlowerToShoot;
         }
 
-        preloadShot = context.mechanismAction(robot -> new ShootAction(robot.outtake, robot.intake, () -> true, 5.0));
+        preloadShot = context.mechanismAction(robot -> ShootAction.preload(robot.outtake, robot.intake, () -> true, 5.0));
         shoot = context.mechanismAction(robot -> ShootAction.afterPath(robot.outtake, robot.intake, 5.0, false));
         gardenCollect = context.mechanismAction(robot ->
                 new CollectAction(robot.intake, 4, GARDEN_WAIT_SECONDS + GARDEN_SHIMMY_SECONDS, 0.15));

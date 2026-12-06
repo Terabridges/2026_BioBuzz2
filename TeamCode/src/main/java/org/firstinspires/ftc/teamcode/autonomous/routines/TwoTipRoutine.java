@@ -121,7 +121,7 @@ public final class TwoTipRoutine implements AutoRoutine {
             flowerApproach = new StallProtectedPathAction(context.follower, paths.farPreloadToRearFlower);
         }
 
-        preloadShot = context.mechanismAction(robot -> new ShootAction(robot.outtake, robot.intake, () -> true, 5.0));
+        preloadShot = context.mechanismAction(robot -> ShootAction.preload(robot.outtake, robot.intake, () -> true, 5.0));
         shoot = context.mechanismAction(robot -> ShootAction.afterPath(robot.outtake, robot.intake,
                 5.0, false, () -> !rearFlowerRecovered));
         sideFlowerShot = collectSideFlower ? context.mechanismAction(robot ->
