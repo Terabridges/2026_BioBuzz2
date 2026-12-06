@@ -28,7 +28,11 @@ public class Vision implements Subsystem {
 
     //-------------Hardware------------
     private Limelight3A limelight;
+    private HuskyLens huskyLens;
     private Utility util;
+
+    private boolean huskyLensReady;
+    private HuskyLens.Block[] huskyLensTags = new HuskyLens.Block[0];
 
     //-------------Software-------------
     private LLResult latest;
@@ -46,6 +50,7 @@ public class Vision implements Subsystem {
     private Vision(HardwareMap map) {
         util = new Utility();
         limelight = map.get(Limelight3A.class, "limelight");
+        huskyLens = map.tryGet(HuskyLens.class, "huskylens");
     }
     private static Vision instance = null;
     public static Vision getInstance(HardwareMap map) {
@@ -65,6 +70,51 @@ public class Vision implements Subsystem {
     private void limelightUpdate() {
         latest = limelight.getLatestResult();
     }
+
+    private void huskyLensInit() {
+        huskyLensTags = new HuskyLens.Block[0];
+        huskyLensReady = huskyLens != null && huskyLens.knock();
+        if (huskyLensReady) {
+            huskyLens.selectAlgorithm(HuskyLens.Algorithm.TAG_RECOGNITION);
+        }
+    }
+
+    private void huskyLensUpdate() {
+        if (!huskyLensReady) return;
+        List<HuskyLens.Block> detected = new ArrayList<>();
+        for (HuskyLens.Block tag : huskyLens.blocks()) {
+            // The SDK can leave null entries for incomplete tag responses.
+            if (tag != null) detected.add(tag);
+        }
+        huskyLensTags = detected.toArray(new HuskyLens.Block[0]);
+    }
+
+    public boolean isHuskyLensReady() {
+        return huskyLensReady;
+    }
+
+    public boolean hasHuskyLensTag() {
+        return huskyLensTags.length > 0;
+    }
+
+    /** Uses the HuskyLens learned ID, not the official printed AprilTag number. */
+    public boolean hasHuskyLensTag(int learnedId) {
+        return getHuskyLensTag(learnedId) != null;
+    }
+
+    /** Latest raw detections: id, center x/y, width/height, and left/top in pixels. */
+    public HuskyLens.Block[] getHuskyLensTags() {
+        return huskyLensTags.clone();
+    }
+
+    /** Returns the first detection with this learned ID, or null if not detected. */
+    public HuskyLens.Block getHuskyLensTag(int learnedId) {
+        for (HuskyLens.Block tag : huskyLensTags) {
+            if (tag.id == learnedId) return tag;
+        }
+        return null;
+    }
+
 
 
     public boolean hasTarget() {
@@ -92,11 +142,11 @@ public class Vision implements Subsystem {
                 .stream()
                 .map(res -> new DetectedBall(res, robotPose))
                 // THE FIX: Discard asymptote blowouts!
-                .filter(ball -> {
-                    // (Note: ball.getRelativeX() actually holds the GLOBAL coordinate in your code)
-                    double distance = Math.hypot(ball.getRelativeX() - robotPose.x(), ball.getRelativeY() - robotPose.y());
-                    return distance < 100.0; // Ignore anything calculating further than 100 inches away
-                })
+//                .filter(ball -> {
+//                    // (Note: ball.getRelativeX() actually holds the GLOBAL coordinate in your code)
+//                    double distance = Math.hypot(ball.getRelativeX() - robotPose.x(), ball.getRelativeY() - robotPose.y());
+//                    return distance < 100.0; // Ignore anything calculating further than 100 inches away
+//                })
                 .collect(Collectors.toList());
 
         List<Cluster> clusters = new ArrayList<>();
@@ -276,6 +326,7 @@ public class Vision implements Subsystem {
     @Override
     public void toInit() {
         limelightInit();
+        huskyLensInit();
         startSnapshotServer();
     }
 
@@ -290,10 +341,13 @@ public class Vision implements Subsystem {
     @Override
     public void update() {
         limelightUpdate();
+        huskyLensUpdate();
     }
 
     @Override
     public void stop() {
+        huskyLensTags = new HuskyLens.Block[0];
+        huskyLensReady = false;
         stopLimelightAndServers();
 //        limelight.stop();
     }

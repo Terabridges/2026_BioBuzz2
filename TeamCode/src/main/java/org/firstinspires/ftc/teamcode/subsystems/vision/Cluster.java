@@ -16,7 +16,7 @@
 
             double distance = Math.hypot(ball.getRelativeX() - relativeCenterX,
                     ball.getRelativeY() - relativeCenterY);
-            return distance < 12; // Radius threshold in inches
+            return distance < 3; // Radius threshold in field units (e.g. inches or meters)
         }
 
         public void add(DetectedBall ball) {

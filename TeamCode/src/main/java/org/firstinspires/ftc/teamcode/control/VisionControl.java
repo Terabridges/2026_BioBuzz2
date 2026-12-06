@@ -167,8 +167,10 @@ public class VisionControl implements Control {
     public void addTelemetry(Telemetry t) {
 //        t.addData("Network: ", vision.getConnectionStatus());
 //        t.addData("Snapshots Saved ", vision.getSnapshotCount());
+        t.addData("Husky Ready?", vision.isHuskyLensReady());
+        t.addData("Has Tag Husky?", vision.hasHuskyLensTag());
         t.addData("Target Pose", vision.getBestClusterPose(robot.follower.pose()));
-        t.addData("Detected balls", new Cluster().getBalls());
+        t.addData("Detected balls", vision.getClusters(robot.follower.pose()).size());
         t.addData("Has Target?", vision.hasTarget());
         t.addData("Object(s) Tx:", vision.getTx());
         t.addData("Objects(s) Ty: ", vision.getTy());
