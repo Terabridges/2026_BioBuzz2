@@ -72,6 +72,10 @@ public class TurretAim {
 
     //---------------- State ----------------
     private Alliance alliance;
+    // Per aim, unlike leadEnabled (a static that would carry into the next OpMode). Autonomous turns it off: it
+    // only fires once the robot has slowed, and the lead switching off at leadMinSpeed made the aim jump ~3.4°
+    // right as it fired (2026-12-06 auto rlog: far-Cell shots started ~3° left while the turret caught up).
+    private boolean leadAllowed = true;
     private Cell cell = null; // picked on the first update from which half the robot is on
 
     //---------------- Results ----------------
@@ -173,7 +177,7 @@ public class TurretAim {
         aimX = targetX;
         aimY = targetY;
         flightTime = 0;
-        leading = leadEnabled && Math.hypot(vx, vy) > leadMinSpeed;
+        leading = leadEnabled && leadAllowed && Math.hypot(vx, vy) > leadMinSpeed;
         if (!leading) return;
 
         double aimDistance = realDistance;
@@ -210,6 +214,10 @@ public class TurretAim {
 
     //---------------- Getters ----------------
     public Alliance getAlliance() { return alliance; }
+
+    /** Whether this aim may lead for robot motion (on by default; leadEnabled must also be on). */
+    public void setLeadAllowed(boolean allowed) { leadAllowed = allowed; }
+    public boolean isLeadAllowed() { return leadAllowed; }
 
     /** The Cell being aimed at, or null before the first update. */
     public Cell getCell() { return cell; }

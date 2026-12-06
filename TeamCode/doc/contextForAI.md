@@ -171,9 +171,27 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 - **`stop()` methods use `try/finally`** so one failing motor doesn't keep the others from being zeroed.
 - **`@Configurable` `public static` fields persist between OpModes** in one app session (e.g. `Shooter.stop()`
   resets `flywheelTargetRPM` because of this; MainTeleOp's alliance and start corner are remembered).
-- **Bulk reads:** hubs use MANUAL caching. **With PsiKit logging, PsiKit already clears caches and bulk-reads
-  every hub before `loop()`**, so user code must not clear them again (that forces a second read and makes
-  code see different values than the log). `BulkReadClock` gives the time of the loop's bulk read.
+- **Bulk reads:** MainTeleOp (and Turret Encoder Finder) set the hubs to MANUAL caching. **With PsiKit logging,
+  PsiKit already clears caches and bulk-reads every hub before `loop()`**, so user code must not clear them
+  again (that forces a second read and makes code see different values than the log). Without PsiKit,
+  `BulkReadClock.update()` does the clear + read itself. **`BulkReadClock.getReadTimeNs(hub)` is the time
+  right before that hub's read** (the hub copies its encoder counts early in the ~2 ms read, so this is a
+  steady offset that cancels in Δposition/Δtime). With PsiKit every hub gets PsiKit's cycle timestamp, which
+  is right before the first read: the Control Hub (PsiKit reads it first, then the Expansion Hub, ~3.5 ms).
+  Until 2026-12-06 it was the middle of all reads, which in autos landed during the Expansion Hub's read,
+  after the flywheel's counts were taken. The Control Hub's serial link has no hardware receive timestamps.
+  **`BaseAutoOpMode`** sets MANUAL itself in `init()` and calls `BulkReadClock.update()` at the top of
+  `init_loop()` and `loop()`, which works with or without PsiKit. (Pedro doesn't set a caching mode.)
+  **Auto Select and Auto Preload Test have `@PsiKitAutoLog` (since 2026-12-06)**, to check auto shots;
+  Auto Path Test doesn't. Logging costs auto loop time (~8 ms per loop in TeleOp).
+- **SDK internals by reflection — `utility/DigitalModeCache`:** the SDK re-asks the hub for every digital
+  pin's mode (input/output) whenever its remembered mode is over 500 ms old, a ~2 ms command per beam sensor
+  twice a second. There's no setting for it, so `DigitalModeCache.apply(map)` (in the `Spinner` constructor,
+  so every OpMode with the intake) sets the private `LastKnown.msFreshness` to infinity on each hub's
+  `LynxDigitalChannelController.pins[i].lastKnownMode`. Checked against **FTC SDK 12.0.0**. **After an SDK
+  update:** check the RobotLog for `DigitalModeCache` — "set to never expire on N pins" means it worked; a
+  warning means the fields changed, and the code just runs as before with the spikes back. Only safe because
+  no pin switches between input and output during an OpMode.
 - `Vision` is a singleton (`Vision.getInstance(hardwareMap)`; keeps the first `HardwareMap`).
 - Style: `//---------------- Hardware ----------------` section markers; private "core" methods write hardware;
   comments explain units and *why*.
@@ -205,6 +223,10 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   V–Z → x 22.75…118.75, rows 1–5 → y 22.75…118.75, center (70.75, 70.75).
 - **Red ↔ blue** in TeleOp and `TurretAim` is a **mirror across x = 70.75** (`x → 141.5 − x`, heading → π − heading),
   so a close Cell stays close. Auto routes use `FieldPoses.rotateForOppositeAlliance` (180° about the center).
+  **The team thinks the real field is a 180° rotation.** The TeleOp mirror still gives the same result: both
+  Cells (y 54.95 / 86.55), the shooting zones and the start corners are symmetric about x = 70.75 *and*
+  y = 70.75, and close/far is picked from the robot's y. Mirror vs rotation only matters for one-sided things
+  (Loading Zone / park, Garden, Flowers), and auto already rotates those.
 - **Wall gap rule:** every pose against a wall is moved *away* from it by `RobotGeometry.wall` (1 in.).
 - `PoseLogging` converts to FTC center-origin meters for logs. The translated and rotated coordinates in inches
   are `ftcX = 70.75 − pedroY`, `ftcY = pedroX − 70.75`, and heading + 90°.
@@ -232,18 +254,32 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 
 - **Flywheel:** two motors on Control 3 (one `flywheel`, REVERSE, `RUN_WITHOUT_ENCODER`, float), one ELC
   Encoder V2, 4000 ticks/rev, 1:1 (`encoderSign` flips direction).
-- **RPM comes from encoder position, never `getVelocity()`:** the hub reports velocity as 16-bit ticks/s (max
-  32767 ≈ 490 RPM here), so it overflows at shooting speed. RPM = Δposition / Δtime over at least
-  `minSampleMs` (15), timed with `BulkReadClock`.
+- **RPM comes from encoder position, not `getVelocity()`:** the hub reports velocity as 16-bit ticks/s, which
+  wraps every 65536 ticks/s (≈ 983 RPM here) at shooting speed. (Unwrapped with the position RPM it matched
+  within ±12 RPM sd in the 14:23 rlog, ~±19 noise, ~25 ms behind: a fallback, not better.) A new sample is
+  taken every `minSampleMs` (15) or more, timed with `BulkReadClock.getReadTimeNs(flywheelHub)`, the hub
+  found by matching the motor controller's connection info. **Sliding window:** each new sample's RPM spans at least
+  `rpmWindowMs` (50), measured from the newest earlier sample that old, not just the newest interval. Being
+  time-based, it's the same at any loop time (~3 intervals in fast loops, 2 in TeleOp). Most sample-to-sample noise is timing
+  (the recorded read time is ~0.3 ms off from when the hub latched the encoder, ≈ 50 RPM over 17 ms), so a
+  longer span cuts it: ±38 → ±17 RPM sd holding ~2200 in the 2026-12-06 Shooting Loop Time Test, for ~18 ms
+  more lag on a falling dip. Faster loops alone make the reading noisier, not better. 0 = the old way.
 - **Control:** FTCLib PIDF on RPM (`p` 0.0025, `f` 0.000228, `i` = `d` = 0) × battery compensation
-  (12 V / lowest hub voltage, re-read every 250 ms because `getVoltage()` is a separate hub command).
+  (12 V / battery level, re-read every 500 ms from one hub, Control Hub first, because `getVoltage()` is a
+  separate ~2–4 ms hub command and both hubs share the battery). **Compensation is only for a normal
+  battery's slow 12–14 V level, not dips:** the level is the highest reading of the last 5 s
+  (`voltageWindowMs`), clamped to 12–14 V (`compMinVolts`/`compMaxVolts`), so the factor is 0.857–1.0 and never
+  boosts. *Why:* a reading taken mid-dip (motors starting) would be held for 500 ms and add power after the dip
+  ended, pushing toward overshoot. The PID handles dips, since it sees the RPM drop.
   Output clamped 0–1. **The PID only runs on loops with a new RPM sample** (running it every loop spiked D).
+  **Power changes under `flywheelWriteThreshold` (0.02) aren't written** (saves a ~1–2 ms hub command while
+  holding speed); a change to 0 always is.
 - **Near-target cap** (on): within `nearTargetBandRPM` (150) of the target, power ≤ `nearTargetMaxPower` (0.8),
   to avoid overshoot that sends the last ball long.
 - **Recovery boost** (off: `recoveryBoostEnabled` false): when RPM drops more than 60 below target, use
   `recoveryBoostPower` (0.8) if the PID asks for less. At 1.0 it overshot after 4-ball dumps.
 - `isAtRPM(tol)`; `isShotSpeedSettled()` (in the window for `shotSettleTimeMs`, used by Test Shot and auto preloads).
-- **Hood** servo 0.39–0.82, `init()` sets 0.76. Not verified that a higher position raises the hood.
+- **Hood** servo 0.39–0.82, `init()` sets 0.76. A higher position raises the hood.
 - Logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost`, `Shooter/NearTargetCap` every loop.
 - **Shot tables:** `utility/shooterUtility/ShooterData` (FTCLib `InterpLUT`, distance in inches → RPM, hood,
   flight time). **`ShooterData.java` is the source of truth; the user hand-tunes rows**, so read the file rather
@@ -256,6 +292,8 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
     [shooter-rpm.png](images/shooter-rpm.png), [shooter-hood.png](images/shooter-hood.png),
     [shooter-shot-time.png](images/shooter-shot-time.png) using FTCLib's real `InterpLUT`. Needs matplotlib,
     a JDK, and FTCLib in the Gradle cache. Rerun after editing the tables.
+  - The tables take only the distance to the Cell, so the red-close data should carry over to the far Cell and
+    to blue. Spot-check a few shots there, since the Cell centers aren't measured exactly.
   - Caveats: the retune was collected with the `TurretAim` target shift **on** (now off), and the flight times
     with older tables. A fresh table with the current setup has been suggested.
 
@@ -272,12 +310,19 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 - **Every move is rate-limited:** `update()` steps the commanded position toward the target at `turretVel`
   (default **1.0 servo units/s = 480°/s**, about the servos' top speed; manual 0.3). *Why:* the servo takes the shortest way, so a command
   0.5+ ahead of the real position spins it the wrong way across 0/1. `init()` is the only direct write.
-- **Servo writes are skipped below 0.25° of turret change** (`writeDeadbandDeg`): each write is a separate hub
-  command, and writing both servos every loop while tracking cost ~2.6 ms per loop. The command still steps
-  every loop; the servos can sit up to 0.25° from it.
+- **Servo writes are skipped below 1° of turret change** (`writeDeadbandDeg`; 1° = 0.002 servo ≈ 4 µs of
+  PWM): each write is a separate hub command, and writing both servos every loop while tracking cost ~2.6 ms
+  per loop. The command still steps every loop, so a moving turret's servos can be up to 1° behind it. **Once
+  the command holds still** (within 0.05° for 3 loops) it's written exactly once, so a stopped turret isn't
+  left up to 1° off its aim. While tracking a moving robot the command changes by more than 1° most loops,
+  so this mainly saves writes during slow tracking.
 - **`aimAt(angleRad)`** (robot frame, CCW+): `positionFor` maps the angle to a servo position; near forward two
   positions a full turn apart point the same way, and it picks the in-range one closest to the current
   position, so the turret only swings around at the ends of its range (a ~335° "rollover").
+  **No aim offset in code:** servo 0.5 must point exactly straight back. On 2026-12-06 it didn't (shots
+  went left), so the team re-set the turret mechanically to 0.5 = straight back instead of adding an
+  offset. Check it with ServoLimitFinder (`step` 0.002 ≈ 1°). The gamepad 2 d-pad trim (`OuttakeControl`)
+  is the only live adjustment.
 - **Commanded vs real position:** `getTurretPos()` and `isTurretAtTarget()` use the commanded position,
   which runs **~70–100 ms ahead** of the real turret (a response delay, not a speed limit). At 0.8 the
   servos kept up; at 1.0 (2026-12-04 14:41 rlog) the real turret moved 420–540°/s against 480–530 commanded,
@@ -312,7 +357,10 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   because flight time depends on distance. Both the turret and the RPM/hood use the led distance;
   `getRealDistance()` is to the real Cell. Panels: `leadEnabled`, `leadScale` (raise if shots land behind the
   direction of travel), `leadMinSpeed` (2 in/s). `follower.velocity()` is confirmed field-frame with
-  negligible noise at rest. Ignores turning, latency, and turret slew time.
+  negligible noise at rest. Ignores turning, latency, and turret slew time. **TeleOp only:** autos call
+  `Outtake.setAutonomousAiming(true)`, which turns lead off for that OpMode's aim (`TurretAim.setLeadAllowed`,
+  per instance so it can't carry into TeleOp). Autos fire only once slowed, and the lead switching off at 2 in/s
+  made the aim jump ~3.4° as they fired; far-Cell shots started ~3° left (2026-12-06 auto rlog).
 - **Target shift** (`targetShiftEnabled`, **off**): moves the aim point sideways when shooting at an angle.
   When on it also changes the table distance, so the tables must match.
 - **Shooting zone** (TeleOp auto shoot only): tile columns 2–4 from the alliance's side wall and the first
@@ -333,7 +381,9 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   center through a **homography** to a robot-relative offset, then to the field; `Cluster` groups balls and
   `getBestClusterPose(robotPose, offset)` returns an approach pose.
 - **HuskyLens** (optional) runs `TAG_RECOGNITION` with **learned IDs 1–16, not printed tag numbers**
-  (mapping: [huskylens-tags.md](huskylens-tags.md)). Nothing in game logic reads it yet.
+  (mapping: [huskylens-tags.md](huskylens-tags.md)). Nothing in game logic reads it yet. **Reading it costs
+  ~10 ms per loop (up to 120 ms)** over I2C, so MainTeleOp calls `vision.setHuskyLensEnabled(false)`; `stop()`
+  turns it back on for the next OpMode (Vision is a singleton). Autos still read it.
 
 ## 9. MainTeleOp and driver controls
 
@@ -374,7 +424,8 @@ code, and ask before assigning empty buttons.
 - **Gyro recalibrate** (gamepad 2 Back, `recalibrateIMU()`; was Y until 2026-12-05) sets a new gyro zero but
   doesn't fix heading error already built up, so press it **with X or A** in the corner. X/A alone only set
   the pose.
-- Telemetry goes to Panels + Driver Station every 200 ms. Loop sections are timed with PsiKit
+- Telemetry text goes to Panels + Driver Station every 500 ms (`telemetryTextPeriodMs`; each refresh costs
+  ~8–10 ms in that loop); Panels graphs update more often. Loop sections are timed with PsiKit
   `Logger.timeMs` under `LoopTimes (ms)/...`.
 
 ### How shooting works (`Outtake.updateShooting`)
@@ -385,7 +436,9 @@ code, and ask before assigning empty buttons.
 - **Target Cell** (gamepad 1 D-pad down): the robot can't see which Cell is open, so the driver picks it. It
   doesn't change aiming; it only blocks auto shoot unless the Cell on the robot's half is the target.
 - **Auto shoot** fires when: ≥ 1 ball, the robot's-half Cell is the target, in the zone, RPM within
-  `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command and encoder). **Then it dumps every ball**
+  `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command and encoder; **autos use
+  `autoTurretToleranceDeg`, 2.5°**, via `setAutonomousAiming`. If the turret never gets that close the shot
+  waits until `ShootAction` times out and skips). **Then it dumps every ball**
   without rechecking RPM/turret (RPM dips after each ball), until empty, out of zone, target switched, or off.
 - **Manual shot (hold Y):** turns the flywheel on and starts firing once RPM is within tolerance **and the
   turret is within `manualTurretToleranceDeg` (**40°**, command and encoder)**; then it fires until Y is let go
@@ -436,6 +489,7 @@ code, and ask before assigning empty buttons.
 | --- | --- |
 | Shot Data Collector | Build `ShooterData`: tune RPM/hood per distance, RB fires one ball, Y saves a row (telemetry paste lines + `/sdcard/FIRST/shotData/shotData_<time>.csv` with pose), gamepad 2 LB deletes the last. B switches alliance, X locks/tracks the turret; no slow mode. RT loads with the transfer at `loadTransferPower` 0.45. Its own start pose is (7.58, 8.19, 90°), without the wall gap |
 | Test Shot | Like the collector but RPM/hood from the tables every loop; nothing saved |
+| Shooting Loop Time Test | How loop time affects shooting. Manual shot (hold Y) in a stripped loop: no drive/Pinpoint, no PsiKit, only the Control Hub bulk-read, no beam sensors, turret turned straight ahead at Start then left alone (point the robot at the Cell). D-pad picks FAST or a padded 15–40 ms loop. Per setting: dip depth, recovery time, overshoot, and made/missed (RB/LB, by hand). RPM/hood from `ShooterData` at Panels `distanceIn` (tape-measured; no odometry), plus gamepad 2 offsets like MainTeleOp (RB/LB RPM ±25, D-pad up/down hood ±0.01, B clears). Per-loop CSV to `/sdcard/FIRST/shotLoopTest/` at Stop |
 | ShooterTunerPIDF | Tune flywheel PIDF in Panels |
 | Flywheel Raw Encoder Test / Flywheel Encoder Diagnostic | Check the flywheel encoder (RB jogs at 0.15) |
 | Turret Encoder Finder | Read all 4 analog ports on every hub (no config needed), show now/min/max, flag a port swinging > 0.3 V. A sweeps the turret, left stick moves it, B centers, Y resets |
@@ -451,15 +505,29 @@ code, and ask before assigning empty buttons.
 
 ## 12. Logging
 
-- **PsiKit costs almost no loop time:** its ~8.7 ms per loop is mostly the bulk read, which is needed anyway.
-  With it turned off the full loop was still 20–30 ms (vs 20–27 ms with it), so keep it on for the rlogs.
-  The loop is mostly hardware calls: bulk read ~6 ms, drive update (Pinpoint I2C + 4 motors) 6–10 ms,
-  outtake 2.5–5 ms; each motor/servo write is ~0.5–1.5 ms.
+- **PsiKit costs almost no loop time:** its ~9 ms per loop is mostly the bulk read (5.6 ms: Control Hub
+  2.0, Expansion Hub 3.5), which is needed anyway. With it turned off the full loop was still 20–30 ms, so
+  keep it on for the rlogs.
+- **TeleOp loop time** (2026-12-05 rlogs): **~16 ms standing still; 27–31 ms median (~35 Hz) while driving with
+  the flywheel on**, p90 36–40, p99 50–56, max ~80. Almost all of it is hardware calls:
+  - `DriveUpdate` 10–15 ms while driving: the Pinpoint I2C read is ~5.5 ms every loop (all it costs at rest;
+    the SDK's Pinpoint driver already runs its I2C bus at 400 kHz), plus up to 4 drive motor writes of
+    ~1–2 ms each.
+  - Outtake ~5.5 ms: turret ~2.7 (both servos written while it moves), shooter 1.5–2.7 (flywheel power on
+    each new RPM sample, voltage, hood).
+  - Intake ~0.2 ms (writes only on mode changes); telemetry ~0 but 8–10 ms on each text refresh.
+  - **Beam sensor spikes:** every ~0.5 s a beam sensor read took ~2 ms instead of ~0.03. The SDK's
+    `getState()` first checks the pin's mode, and its cached mode expires after 500 ms (`LastKnown`
+    default), so it re-asks the hub (`LynxGetDIODirectionCommand`). PsiKit's logging reads hit this too.
+    **Fixed with reflection** (below).
+  - These numbers are from before the write-caching changes in section 13.
 - PsiKit (`@PsiKitAutoLog`, rlog port 5802) writes RLOGs to `/sdcard/FIRST/PsiKit/` on the Control Hub
   (pull with adb). It logs hardware reads every loop (e.g. `HardwareMap/flywheel/currentPos`) plus the
-  `recordOutput` keys listed in the mechanism sections. MainTeleOp also logs the robot pose and velocity every
+  `recordOutput` keys listed in the mechanism sections. MainTeleOp and the logged autos also log the robot pose and velocity every
   loop: `Robot/X`, `Robot/Y`, `Robot/HeadingDeg`, `Robot/Vx`, `Robot/Vy`, `Robot/Speed` (in/s),
-  `Robot/TurnRateDeg` (deg/s). (`PoseLogging`'s `Pinpoint/*`, `Localization/*` are only used by Intake Drive
+  `Robot/TurnRateDeg` (deg/s). `Outtake.logPsiKitData()` also logs the aim: `Aim/Cell`, `Aim/TargetX|Y` (the
+  Cell), `Aim/AimX|Y` (with lead), `Aim/TurretX|Y`, `Aim/DistanceIn`, `Aim/TurretAngleDeg`, `Aim/TurretOffsetDeg`
+  (d-pad trim). Autos add `Auto/Routine`, `Auto/TimeS` and `LoopTimes (ms)/Follower|Routine|RobotUpdate`. (`PoseLogging`'s `Pinpoint/*`, `Localization/*` are only used by Intake Drive
   Hold Test.) Gamepads are logged as `/DriverStation/Joystick0|1/AxisValues` (6 big-endian floats: left x,
   left y, left trigger, right trigger, right x, right y — order inferred from the data) plus buttons.
 - RLOG v2 format (for writing a parser): version byte 2; record type 0 = timestamp (big-endian double),
@@ -468,30 +536,42 @@ code, and ask before assigning empty buttons.
 
 ## 13. Known issues and TODOs
 
-- **The 0.04 turret end margin is untried on the robot.** Check that the lockup (Turret section) is gone: in
-  the rlog, `Turret/EncoderVolts` should never jump between ~3.2 V and ~0.3 V. If it still happens during fast
-  turns, widen `turretEndMargin`.
-- **The encoder-based turret on-target check is untried on the robot.** Watch whether auto shoot now waits
-  noticeably longer (it can't fire while the robot turns fast), and check `Turret/RealErrorDeg` in the rlog.
+- **Loop time is slow** (~30 ms while driving, p99 50+; numbers in section 12). It limits turret tracking
+  and flywheel recovery. Changes made to cut it, **none measured on the robot yet**:
+  - Drive: Pedro skips motor writes under `powerThreshold`, set to 0.02 in `Constants` (Pedro's default 0.01).
+  - Flywheel: writes under `flywheelWriteThreshold` (0.02, ≈ 8 RPM of drift at p 0.0025; was 0.01) are skipped.
+  - Turret: 1° write threshold plus one exact write when it settles.
+  - Battery voltage: one hub, every 500 ms. Telemetry text: every 500 ms. Autos now bulk-read.
+  - HuskyLens not read in TeleOp (was ~10 ms per loop when plugged in).
+  - **2026-12-06 14:23 rlog** (with these, minus the HuskyLens change): beam sensor spikes gone, telemetry
+    p90 0.7 ms, but the typical loop barely moved (driving + flywheel median ~28 ms). Flywheel write caching
+    rarely skips: the measured RPM wobbles ~±25 RPM at steady speed (~2100), which P turns into ~0.05 of power
+    per sample. The RPM sliding window (`rpmWindowMs`, added after) should cut that by more than half;
+    offline it let a 0.02–0.03 threshold skip ~55–70% of writes. Threshold raised to 0.02 with it; neither
+    is tested on the robot yet.
+  - Beam sensors: `utility/DigitalModeCache.apply(map)` (called in the `Spinner` constructor) uses Java
+    reflection to make the SDK's remembered pin mode never expire (section 12 has the cause).
+- **The 0.04 turret end margin:** no lockups so far, but it hasn't run much. Keep checking that
+  `Turret/EncoderVolts` never jumps between ~3.2 V and ~0.3 V; if it does during fast turns, widen
+  `turretEndMargin`.
+- **The encoder-based turret on-target check works**, but auto shoot now waits much longer and mostly fires
+  only when the robot moves slowly (the real turret lags the command by ~70–100 ms). A servo-delay lead (aim
+  the command ahead by aim rate × ~60–90 ms) was simulated to raise on-target time at 30–120°/s from ~0–10% to
+  ~40–50%. **On hold:** the team wants to try lower loop times and better tuning first.
 - **The 40° manual-shot turret check is untried on the robot** (it should only hold off during rollovers
-  and very fast turns). A servo-delay lead (aim the command ahead by aim rate × ~60–90 ms) was simulated to raise
-  on-target time at 30–120°/s from ~0–10% to ~40–50%; not done.
-- **Beam sensors:** the count once read 4 all the time (sensors on unwired ports, now 0/2/4/6), and in the
-  2026-11-29 logs `distance_1` read blocked the whole time. Recheck with Intake Sensor Test and confirm
-  `getState()` true = blocked.
+  and very fast turns).
 - **Untried on the robot:** the four-corner TeleOp start, the light colors. Whether a 5th ball can still get
   pulled in at 30% hold power.
-- Shot tables only measured for the red close Cell; far Cell and blue untested.
+- Shot tables only measured for the red close Cell; they should carry over (distance only), but spot-check the
+  far Cell and blue.
 - Shoot on the move: tune `leadScale` by shooting while strafing; maybe add latency look-ahead and a max speed
   for auto shoot.
-- Hood direction unverified. `config/` holds only `RobotGeometry`; tunables are spread across subsystems.
+- `config/` holds only `RobotGeometry`; tunables are spread across subsystems.
 - CI push trigger says `master` instead of `main`/`dev`.
 
 ## 14. Open questions for the team
 
 Record answers in the right section above when you learn them.
 
-- Real Cell centers (red; blue mirrored?), Loading Zones, and starting positions in the team frame.
-- Is blue a **mirror** of red (TeleOp, `TurretAim`) or a **180° rotation** (auto start poses)? The field
-  diagram's wall zones look rotated.
+- Real Cell centers, Loading Zones, and starting positions in the team frame.
 - Should the alliance be passed from autonomous to TeleOp?

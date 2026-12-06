@@ -66,6 +66,9 @@ public class MainTeleOp extends OpMode {
     public static double startY = FieldPoses.AUDIENCE_LEFT_CORNER_START.y() + RobotGeometry.wall;
     public static double startHeadingDeg = Math.toDegrees(FieldPoses.AUDIENCE_LEFT_CORNER_START.heading());
     public static double imuCalibrateSec = 0.5;
+    // How often the telemetry text (Driver Station + Panels) is rebuilt and sent. Each refresh costs ~8-10 ms
+    // in that loop (2026-12-05 rlogs), so not more often than drivers can read it. Panels graphs still update.
+    public static double telemetryTextPeriodMs = 500;
 
     private Robot robot;
     private DriveManager drive;
@@ -108,6 +111,8 @@ public class MainTeleOp extends OpMode {
         pickFar.wasPressed = gamepad2.a;
 
         robot = new Robot(hardwareMap, telemetry);
+        // TeleOp doesn't use the HuskyLens yet, and reading it costs ~10 ms per loop
+        robot.vision.setHuskyLensEnabled(false);
         // The pose and velocity are only asked for after Start, once the drive is running
         robot.outtake.setMotionSource(() -> drive.follower().pose(), () -> drive.follower().velocity());
         outtakeControl = new OuttakeControl(robot.outtake, robot.intake.spinner, gamepad1, gamepad2);
@@ -213,7 +218,7 @@ public class MainTeleOp extends OpMode {
         if (!panelsTelemetry.getShouldUpdateLines()) return;
 
         Shooter shooter = robot.outtake.shooter;
-        boolean refreshText = now - lastTelemetry >= 200_000_000L;
+        boolean refreshText = now - lastTelemetry >= (long) (telemetryTextPeriodMs * 1_000_000.0);
         if (refreshText) {
             if (previousLoopStartNs != 0) {
                 joinedTelemetry.addData("Loop time (ms)", "%.2f", (now - previousLoopStartNs) / 1_000_000.0);

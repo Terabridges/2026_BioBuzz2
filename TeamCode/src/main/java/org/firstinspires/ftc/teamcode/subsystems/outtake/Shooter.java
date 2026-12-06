@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.subsystems.outtake;
 
 import com.arcrobotics.ftclib.controller.PIDFController;
 import com.bylazar.configurables.annotations.Configurable;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -20,6 +21,7 @@ public class Shooter implements Subsystem {
 
     //---------------- Hardware ----------------
     private final DcMotorEx flywheel;
+    private final LynxModule flywheelHub; // Whose bulk read time the RPM uses; null = BulkReadClock's first hub
     private final Servo hood;
     private final HardwareMap.DeviceMapping<VoltageSensor> voltageSensors;
 
@@ -28,6 +30,12 @@ public class Shooter implements Subsystem {
     private final double hoodStart = 0.76;
 
     private double flywheelPow = 0.0;
+    // Each setPower() is its own hub command (~1-2 ms), so skip power changes smaller than this. With
+    // p = 0.0025, 0.02 lets the speed drift ~8 RPM before the next write. 0.01 until 2026-12-06, when RPM
+    // noise moved the power ~0.05 per sample and almost nothing was skipped; with the RPM sliding window,
+    // 0.02 skipped ~55% of writes offline. A change to 0 is always written.
+    public static double flywheelWriteThreshold = 0.02;
+    private double lastWrittenPow = Double.NaN;
     private double hoodPos = hoodStart;
     private boolean hoodChanged = false;
     private final double hoodMin = 0.39;
@@ -39,8 +47,14 @@ public class Shooter implements Subsystem {
     private final double maxRPM = 6000;
     private static final double NOMINAL_VOLTAGE = 12.0;
     // Each hub's getVoltage() is its own hub command (not in the bulk read), ~2-4 ms each. Battery voltage
-    // changes slowly, so read it a few times a second instead of on every PID update.
-    public static double voltageRefreshMs = 250.0;
+    // changes slowly, so read it twice a second instead of on every PID update, and from one hub only (both
+    // hubs are on the same battery). The Control Hub's sensor is read first: it doesn't go over RS485.
+    public static double voltageRefreshMs = 500.0;
+    // Compensation only follows the battery's slow level (see batteryCompensation)
+    public static double compMinVolts = 12.0, compMaxVolts = 14.0;
+    public static double voltageWindowMs = 5000.0;
+    private final java.util.ArrayDeque<double[]> recentVoltages = new java.util.ArrayDeque<>(); // {timeNs, volts}
+    private final java.util.List<VoltageSensor> voltageSensorOrder = new java.util.ArrayList<>();
     private double cachedBatteryVoltage = Double.NaN;
     private long lastVoltageReadNs = 0;
 
@@ -48,8 +62,20 @@ public class Shooter implements Subsystem {
     public static double SHOOTER_GEAR_RATIO = 1.0;
     public static double encoderSign = 1.0; // Flips decreasing ticks to positive outward RPM
     public static double minSampleMs = 15.0; // Was 25; shorter now that the read time comes from the bulk read
-    private int lastPos = 0;
-    private long lastTimeNs = 0;
+    // Sliding window: each new sample's RPM spans at least rpmWindowMs (from the newest stored point that old),
+    // not only the newest interval, and still updates on every new sample. Why: most of the sample-to-sample
+    // RPM noise is timing, not real speed. The recorded read time is a fraction of a ms off from when the hub
+    // latched the encoder, and 0.3 ms over a 17 ms interval is ~50 RPM. Over a longer span the same error is a
+    // smaller share. 2026-12-06 Shooting Loop Time Test (FAST loops, holding ~2200 RPM): one ~17 ms interval
+    // ±38 RPM sd, ~50 ms ±17, and the reading follows a falling dip ~18 ms later (dips take ~120 ms to fall).
+    // Time-based so it's the same at any loop time: ~3 intervals in fast loops, 2 in TeleOp (~24-28 ms loops).
+    // 0 = newest interval only (the old way).
+    public static double rpmWindowMs = 50.0;
+    private static final int RPM_HISTORY = 16; // Enough for 50 ms even if minSampleMs is set low
+    private final int[] samplePos = new int[RPM_HISTORY]; // Ring buffer of sample points
+    private final long[] sampleTimeNs = new long[RPM_HISTORY];
+    private int sampleCount = 0;
+    private int newestSample = 0;
     private boolean hasLastReading = false;
     private boolean lastTimeFromBulkClock = false;
 
@@ -93,11 +119,13 @@ public class Shooter implements Subsystem {
     //---------------- Constructor ----------------
     public Shooter(HardwareMap map) {
         voltageSensors = map.voltageSensor;
+        orderVoltageSensors(map);
         flywheel = map.get(DcMotorEx.class, "flywheel");
         flywheel.setDirection(DcMotorSimple.Direction.REVERSE);
         flywheel.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         flywheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         hood = map.get(Servo.class, "hood");
+        flywheelHub = findHub(map, flywheel);
 
         BulkReadClock.reset(); // Forget a previous OpMode's bulk read time
 
@@ -109,7 +137,11 @@ public class Shooter implements Subsystem {
 
     //---------------- Core Methods ----------------
     private void setFlywheel(double pow){
+        boolean firstWrite = Double.isNaN(lastWrittenPow);
+        boolean toZero = pow == 0 && lastWrittenPow != 0;
+        if (!firstWrite && !toZero && Math.abs(pow - lastWrittenPow) < flywheelWriteThreshold) return;
         flywheel.setPower(pow);
+        lastWrittenPow = pow;
     }
 
     private void setHood(double pos){
@@ -185,31 +217,45 @@ public class Shooter implements Subsystem {
         int currentPos = flywheel.getCurrentPosition();
         long afterReadNs = System.nanoTime();
 
-        // With MANUAL bulk caching the position came from the bulk read at the start of the loop, so use
-        // that read's time. Otherwise getCurrentPosition() just read the hub, so use the middle of that read.
-        long bulkReadNs = BulkReadClock.getReadTimeNs();
+        // With MANUAL bulk caching the position came from this hub's bulk read at the start of the loop, so
+        // use the time right before that read (see BulkReadClock). Otherwise getCurrentPosition() just read
+        // the hub, so use the middle of that read.
+        long bulkReadNs = BulkReadClock.getReadTimeNs(flywheelHub);
         boolean fromBulkClock = bulkReadNs != 0;
         long currentTimeNs = fromBulkClock ? bulkReadNs : beforeReadNs + (afterReadNs - beforeReadNs) / 2;
 
         // The two clocks can have different zeros, so start a new window if the source changed.
         if (!hasLastReading || fromBulkClock != lastTimeFromBulkClock) {
-            lastPos = currentPos;
-            lastTimeNs = currentTimeNs;
+            sampleCount = 0;
+            storeSample(currentPos, currentTimeNs);
             lastTimeFromBulkClock = fromBulkClock;
             hasLastReading = true;
             return false;
         }
 
-        long elapsedNs = currentTimeNs - lastTimeNs;
-        if (elapsedNs < (long) (minSampleMs * 1_000_000.0)) return false;
+        long elapsedNs = currentTimeNs - sampleTimeNs[newestSample];
+        if (elapsedNs <= 0 || elapsedNs < (long) (minSampleMs * 1_000_000.0)) return false;
+        storeSample(currentPos, currentTimeNs);
 
-        double deltaTicks = (currentPos - lastPos) * encoderSign;
-        double deltaSeconds = elapsedNs / 1_000_000_000.0;
+        // Measure from the newest earlier point at least rpmWindowMs old, or the oldest one kept (right after
+        // a reset, or if minSampleMs is so low that the history doesn't reach back that far)
+        long windowNs = (long) (rpmWindowMs * 1_000_000.0);
+        int from = newestSample;
+        for (int back = 1; back < sampleCount; back++) {
+            from = (newestSample - back + samplePos.length) % samplePos.length;
+            if (currentTimeNs - sampleTimeNs[from] >= windowNs) break;
+        }
+        double deltaTicks = (currentPos - samplePos[from]) * encoderSign;
+        double deltaSeconds = (currentTimeNs - sampleTimeNs[from]) / 1_000_000_000.0;
         currentRPM = velToRPM(deltaTicks / deltaSeconds);
-
-        lastPos = currentPos;
-        lastTimeNs = currentTimeNs;
         return true;
+    }
+
+    private void storeSample(int pos, long timeNs) {
+        newestSample = (newestSample + 1) % samplePos.length;
+        samplePos[newestSample] = pos;
+        sampleTimeNs[newestSample] = timeNs;
+        sampleCount = Math.min(sampleCount + 1, samplePos.length);
     }
 
     public double setFlywheelPID(double targetRPM) {
@@ -232,23 +278,70 @@ public class Shooter implements Subsystem {
         return flywheelPow;
     }
 
+    /**
+     * NOMINAL_VOLTAGE / battery level, for a normal battery's slow 12-14 V range only. The level is the
+     * highest reading of the last voltageWindowMs, clamped to compMinVolts-compMaxVolts, so a reading taken
+     * during a momentary dip (motors starting) doesn't add power for the next 500 ms: the PID handles dips.
+     * Never more than 1.0 (no boost below 12 V); 0.857 at 14 V.
+     */
     private double batteryCompensation() {
         long nowNs = System.nanoTime();
         if (Double.isNaN(cachedBatteryVoltage) || nowNs - lastVoltageReadNs >= (long) (voltageRefreshMs * 1_000_000.0)) {
-            cachedBatteryVoltage = readBatteryVoltage();
+            double reading = readBatteryVoltage();
             lastVoltageReadNs = nowNs;
+            if (Double.isFinite(reading)) recentVoltages.addLast(new double[]{nowNs, reading});
+            while (!recentVoltages.isEmpty()
+                    && nowNs - (long) recentVoltages.peekFirst()[0] > (long) (voltageWindowMs * 1_000_000.0)) {
+                recentVoltages.removeFirst();
+            }
+            double highest = Double.NaN;
+            for (double[] sample : recentVoltages) {
+                if (Double.isNaN(highest) || sample[1] > highest) highest = sample[1];
+            }
+            cachedBatteryVoltage = Double.isNaN(highest) ? Double.POSITIVE_INFINITY : highest;
         }
-        return Double.isFinite(cachedBatteryVoltage) ? NOMINAL_VOLTAGE / cachedBatteryVoltage : 1.0;
+        if (!Double.isFinite(cachedBatteryVoltage)) return 1.0;
+        return NOMINAL_VOLTAGE / util.clamp(cachedBatteryVoltage, compMinVolts, compMaxVolts);
     }
 
-    /** Lowest valid voltage across the hubs, or +infinity if none read. */
+    /** The first valid voltage, Control Hub first (one hub command normally), or +infinity if none read. */
     private double readBatteryVoltage() {
-        double batteryVoltage = Double.POSITIVE_INFINITY;
-        for (VoltageSensor sensor : voltageSensors) {
+        // Sensors added to the map after construction (tests) aren't in the ordered list
+        Iterable<VoltageSensor> sensors = voltageSensorOrder.isEmpty() ? voltageSensors : voltageSensorOrder;
+        for (VoltageSensor sensor : sensors) {
             double voltage = sensor.getVoltage();
-            if (voltage > 0 && Double.isFinite(voltage)) batteryVoltage = Math.min(batteryVoltage, voltage);
+            if (voltage > 0 && Double.isFinite(voltage)) return voltage;
         }
-        return batteryVoltage;
+        return Double.POSITIVE_INFINITY;
+    }
+
+    /** The hub the motor is plugged into (a motor controller and its hub report the same connection info). */
+    private static LynxModule findHub(HardwareMap map, DcMotorEx motor) {
+        try {
+            String motorConnection = motor.getController().getConnectionInfo();
+            for (LynxModule hub : map.getAll(LynxModule.class)) {
+                if (hub.getConnectionInfo().equals(motorConnection)) return hub;
+            }
+        } catch (RuntimeException e) {
+            // Mocked hardware in tests: fall back to BulkReadClock's first hub
+        }
+        return null;
+    }
+
+    /** Voltage sensors with the Control Hub's first (it's registered under the hub's name). */
+    private void orderVoltageSensors(HardwareMap map) {
+        voltageSensorOrder.clear();
+        for (LynxModule hub : map.getAll(LynxModule.class)) {
+            if (!hub.isParent()) continue;
+            for (String name : map.getNamesOf(hub)) {
+                for (java.util.Map.Entry<String, VoltageSensor> entry : voltageSensors.entrySet()) {
+                    if (entry.getKey().equals(name)) voltageSensorOrder.add(entry.getValue());
+                }
+            }
+        }
+        for (VoltageSensor sensor : voltageSensors) {
+            if (!voltageSensorOrder.contains(sensor)) voltageSensorOrder.add(sensor);
+        }
     }
 
     public void setFlywheelRPM(double target){
@@ -319,12 +412,14 @@ public class Shooter implements Subsystem {
         flywheelPow = 0;
         hasLastReading = false;
         cachedBatteryVoltage = Double.NaN; // Read fresh on the next spin-up
+        recentVoltages.clear();
         recoveryBoostActive = false;
         nearTargetCapActive = false;
         hoodChanged = false;
         insideShotSpeedWindow = false;
         flywheelPID.reset();
         flywheel.setPower(0);
+        lastWrittenPow = 0;
     }
 
     @Override

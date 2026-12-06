@@ -2,6 +2,8 @@ package org.firstinspires.ftc.teamcode.opmodes.autonomous;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -12,6 +14,10 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
+import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
+import org.psilynx.psikit.core.Logger;
+
+import java.util.List;
 
 /**
  * Common FTC lifecycle: initialize hardware/follower, accept pre-start selection,
@@ -26,6 +32,7 @@ public abstract class BaseAutoOpMode extends OpMode {
     private static final boolean FLASH_LIGHTS_AFTER_PARK = true;
     private static final long PARK_LIGHT_COLOR_NANOS = 500_000_000L;
 
+    private List<LynxModule> hubs;
     private Follower follower;
     private FollowerManager followerManager;
     private Robot robot;
@@ -68,6 +75,9 @@ public abstract class BaseAutoOpMode extends OpMode {
         routine = null;
         FollowerManager.clearHandoff();
         resetSelection();
+        // One bulk read per hub per loop (BulkReadClock.update) instead of one hub command per sensor read
+        hubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         follower = createFollower();
         followerManager = new FollowerManager(hardwareMap, follower);
         config = selectedConfig();
@@ -76,6 +86,7 @@ public abstract class BaseAutoOpMode extends OpMode {
     }
 
     @Override public final void init_loop() {
+        BulkReadClock.update(hubs); // keeps the cache fresh for anything start() reads
         updateSelection();
         AutoConfig selected = selectedConfig();
         if (!selected.startPose.equals(config.startPose)) follower.setPose(selected.startPose);
@@ -90,6 +101,7 @@ public abstract class BaseAutoOpMode extends OpMode {
                 robot = createRobot();
                 robot.outtake.setMotionSource(follower::pose, follower::velocity);
                 robot.outtake.setZoneRequired(false); // The routine picks where to shoot; the zone is for TeleOp
+                robot.outtake.setAutonomousAiming(true); // No lead, tighter turret check (see Outtake)
                 robot.toInit();
             }
             follower.setPose(config.startPose);
@@ -112,10 +124,15 @@ public abstract class BaseAutoOpMode extends OpMode {
             telemetry.addData("Loop time (ms)", "%.2f", (now - lastLoopStartNs) / 1_000_000.0);
         }
         lastLoopStartNs = now;
+        BulkReadClock.update(hubs);
         try {
             if (!routineStopped) {
-                followerManager.update();
-                if (routine != null && !routine.isFinished()) routine.update();
+                try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Follower")) {
+                    followerManager.update();
+                }
+                try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Routine")) {
+                    if (routine != null && !routine.isFinished()) routine.update();
+                }
                 if (routine != null && routine.isFinished()) {
                     boolean flash = FLASH_LIGHTS_AFTER_PARK && routine.hasParked()
                             && executionMode() == AutoContext.Mode.COMPETITION;
@@ -125,8 +142,11 @@ public abstract class BaseAutoOpMode extends OpMode {
                         parkLightStartNs = now;
                     }
                 } else if (robot != null) {
-                    robot.update();
+                    try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/RobotUpdate")) {
+                        robot.update();
+                    }
                 }
+                logPsiKitData();
             }
             if (parkedLights != null) {
                 long colorStep = (now - parkLightStartNs) / PARK_LIGHT_COLOR_NANOS;
@@ -138,6 +158,29 @@ public abstract class BaseAutoOpMode extends OpMode {
             stopAfterFailure(failure);
             throw failure;
         }
+    }
+
+    /**
+     * Pose, velocity, turret and aim for the rlog, with the same keys as MainTeleOp, so the same scripts work
+     * on both. Only autos with @PsiKitAutoLog write an rlog; without it Logger isn't running and this skips.
+     * PsiKit costs loop time (~6 ms of bulk reads it does anyway, plus ~8 ms logging in TeleOp, 2026-12-06).
+     */
+    private void logPsiKitData() {
+        if (!Logger.isRunning()) return;
+        Logger.recordOutput("Auto/Routine", config.selectionLabel());
+        Logger.recordOutput("Auto/TimeS", autoTimer.seconds());
+        Pose pose = follower.pose();
+        Logger.recordOutput("Robot/X", pose.x());
+        Logger.recordOutput("Robot/Y", pose.y());
+        Logger.recordOutput("Robot/HeadingDeg", Math.toDegrees(pose.heading()));
+        Velocity velocity = follower.velocity();
+        if (velocity != null) {
+            Logger.recordOutput("Robot/Vx", velocity.vx);
+            Logger.recordOutput("Robot/Vy", velocity.vy);
+            Logger.recordOutput("Robot/Speed", Math.hypot(velocity.vx, velocity.vy));
+            Logger.recordOutput("Robot/TurnRateDeg", Math.toDegrees(velocity.omega));
+        }
+        if (robot != null) robot.outtake.logPsiKitData();
     }
 
     private void stopAfterFailure(RuntimeException failure) {

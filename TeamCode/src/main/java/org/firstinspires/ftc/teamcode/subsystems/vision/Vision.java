@@ -30,6 +30,10 @@ public class Vision implements Subsystem {
 
     private boolean huskyLensReady;
     private HuskyLens.Block[] huskyLensTags = new HuskyLens.Block[0];
+    // Reading the HuskyLens is an I2C transaction every loop: ~10 ms median, up to 120 ms (2026-12-06 13:51
+    // rlog). Nothing in TeleOp uses it yet, so MainTeleOp turns it off. Vision is a singleton, so stop() turns
+    // it back on for the next OpMode.
+    private boolean huskyLensEnabled = true;
 
     //--------Constructor--------
     private Vision(HardwareMap map) {
@@ -58,7 +62,7 @@ public class Vision implements Subsystem {
     //---------HuskyLens AprilTags-----------
     private void huskyLensInit() {
         huskyLensTags = new HuskyLens.Block[0];
-        huskyLensReady = huskyLens != null && huskyLens.knock();
+        huskyLensReady = huskyLensEnabled && huskyLens != null && huskyLens.knock();
         if (huskyLensReady) {
             huskyLens.selectAlgorithm(HuskyLens.Algorithm.TAG_RECOGNITION);
         }
@@ -76,6 +80,18 @@ public class Vision implements Subsystem {
 
     public boolean isHuskyLensReady() {
         return huskyLensReady;
+    }
+
+    /**
+     * Turns HuskyLens reading on or off (on by default). Off: init() skips it and update() never reads it, so
+     * it costs no loop time. Set before init(); stop() turns it back on.
+     */
+    public void setHuskyLensEnabled(boolean enabled) {
+        huskyLensEnabled = enabled;
+        if (!enabled) {
+            huskyLensReady = false;
+            huskyLensTags = new HuskyLens.Block[0];
+        }
     }
 
     public boolean hasHuskyLensTag() {
@@ -240,6 +256,7 @@ public class Vision implements Subsystem {
     public void stop() {
         huskyLensTags = new HuskyLens.Block[0];
         huskyLensReady = false;
+        huskyLensEnabled = true; // the next OpMode decides for itself
         limelight.stop();
     }
 

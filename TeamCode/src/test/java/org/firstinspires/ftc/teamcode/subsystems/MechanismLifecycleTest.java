@@ -179,13 +179,24 @@ public class MechanismLifecycleTest {
         double nominalPower = powers.get("flywheel");
         assertEquals((Shooter.p + Shooter.f) * 100, nominalPower, 1e-9);
 
+        // Below 12 V (a dip or brownout) is treated as 12 V: compensation never boosts above nominal
         batteryVoltage = 10;
         shooter.update();
-        assertEquals(nominalPower * 1.2, powers.get("flywheel"), 1e-9);
+        assertEquals(nominalPower, powers.get("flywheel"), 1e-9);
 
+        batteryVoltage = 14;
+        shooter.update();
+        assertEquals(nominalPower * 12.0 / 14.0, powers.get("flywheel"), 1e-9);
+
+        // The highest recent reading is the battery level, so a lower reading (a dip) doesn't add power
+        batteryVoltage = 13;
+        shooter.update();
+        assertEquals(nominalPower * 12.0 / 14.0, powers.get("flywheel"), 1e-9);
+
+        // An invalid reading is ignored; the recent level stays
         batteryVoltage = Double.NaN;
         shooter.update();
-        assertEquals(nominalPower, powers.get("flywheel"), 1e-9);
+        assertEquals(nominalPower * 12.0 / 14.0, powers.get("flywheel"), 1e-9);
 
         batteryVoltage = 10;
         shooter.setTargetRPM(2000);

@@ -76,9 +76,17 @@ public class Turret implements Subsystem {
     private final ElapsedTime loopTimer = new ElapsedTime();
     private double turretCurrentPos = turretStartPos;
     // Each servo write is its own hub command: writing both turret servos every loop while tracking cost
-    // ~2.6 ms per loop (2026-12-04 rlogs). So a write that would move the turret less than this is skipped.
-    // turretCurrentPos still steps every loop; the servos can end up to this far from the command.
-    private final double writeDeadbandDeg = 0.25;
+    // ~2.6 ms per loop (2026-12-04 rlogs). So a write that would move the turret less than this is skipped
+    // (1 deg = 0.002 servo = ~4 us of PWM, about what the servos resolve; auto shoot allows 9 deg).
+    // turretCurrentPos still steps every loop, so while it moves the servos can be up to this far behind it.
+    private final double writeDeadbandDeg = 1.0;
+    // Once the command has stayed within settleToleranceDeg for settleLoops loops, write it exactly once,
+    // so a stopped turret doesn't sit up to writeDeadbandDeg off its aim.
+    private final double settleToleranceDeg = 0.05;
+    private final int settleLoops = 3;
+    private double stillAnchorPos = Double.NaN;
+    private int stillLoopCount = 0;
+    private boolean settleWritten = false;
     private double lastWrittenPos = Double.NaN;
     private double turretTargetPos = turretStartPos;
     private double turretVel = turretDefaultVel;
@@ -108,8 +116,25 @@ public class Turret implements Subsystem {
 
     private void writeTurret(double pos, boolean force){
         turretCurrentPos = clampTurret(pos);
-        if (!force && !Double.isNaN(lastWrittenPos)
-                && Math.abs(turretCurrentPos - lastWrittenPos) * turretRangeDeg < writeDeadbandDeg) return;
+
+        // How many loops the command has stayed in one spot (measured from where it stopped, so a slow creep
+        // still counts as moving)
+        if (!Double.isNaN(stillAnchorPos)
+                && Math.abs(turretCurrentPos - stillAnchorPos) * turretRangeDeg < settleToleranceDeg) {
+            stillLoopCount++;
+        } else {
+            stillAnchorPos = turretCurrentPos;
+            stillLoopCount = 0;
+            settleWritten = false;
+        }
+
+        if (!force && !Double.isNaN(lastWrittenPos)) {
+            boolean bigEnough = Math.abs(turretCurrentPos - lastWrittenPos) * turretRangeDeg >= writeDeadbandDeg;
+            boolean settle = stillLoopCount >= settleLoops && !settleWritten
+                    && turretCurrentPos != lastWrittenPos;
+            if (!bigEnough && !settle) return;
+        }
+        settleWritten = stillLoopCount >= settleLoops;
         turretLeft.setPosition(turretCurrentPos);
         turretRight.setPosition(turretCurrentPos+rightTurretOffset);
         lastWrittenPos = turretCurrentPos;
@@ -263,6 +288,8 @@ public class Turret implements Subsystem {
             maxStep = turretVel * dt;
             error = turretTargetPos - turretCurrentPos;
             writeTurret(Math.abs(error) <= maxStep ? turretTargetPos : turretCurrentPos + Math.signum(error) * maxStep);
+        } else {
+            writeTurret(turretCurrentPos); // Holding still: lets the settle write land the servos exactly on it
         }
     }
 

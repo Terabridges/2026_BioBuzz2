@@ -24,6 +24,10 @@ public class Outtake implements Subsystem {
     //---------------- Software ----------------
     public static double rpmTolerance = 50;
     public static double turretToleranceDeg = 9;
+    // Autonomous fires only when the real turret is this close (setAutonomousAiming). 9 let far-Cell auto shots
+    // start ~3° left while the turret was still catching up (2026-12-06 auto rlog). The encoder reads within
+    // ~1-1.5° of the command at rest, so much tighter could stall a shot until ShootAction times out.
+    public static double autoTurretToleranceDeg = 2.5;
     // Manual shots (gamepad 1 Y) only refuse to start when the turret is way off, e.g. mid-rollover (one manual
     // shot in the 2026-12-04 logs fired 190 deg off). Looser than auto so a manual shot almost always fires.
     // Uses the encoder's real position when it works.
@@ -38,6 +42,7 @@ public class Outtake implements Subsystem {
     private TurretAim.Cell targetCell = TurretAim.Cell.CLOSE;
     private boolean trackingEnabled;
     private boolean zoneRequired = true; // TeleOp; autonomous turns it off (setZoneRequired)
+    private boolean autonomousAiming; // set by setAutonomousAiming
     private boolean flywheelEnabled;
     private AutomaticFireRequest automaticRequest = AutomaticFireRequest.NONE;
     private boolean manualRequested;
@@ -66,6 +71,20 @@ public class Outtake implements Subsystem {
      * autonomous turns it off because each routine already decides where it shoots from.
      */
     public void setZoneRequired(boolean required) { zoneRequired = required; }
+
+    /**
+     * Autonomous aiming: no lead for robot motion (autos fire only once slowed, and the lead switching off
+     * made the aim jump as they fired) and autoTurretToleranceDeg instead of turretToleranceDeg. Each OpMode
+     * makes its own Outtake, so this never carries into TeleOp.
+     */
+    public void setAutonomousAiming(boolean on) {
+        autonomousAiming = on;
+        aim.setLeadAllowed(!on);
+    }
+
+    private double fireTurretToleranceDeg() {
+        return autonomousAiming ? autoTurretToleranceDeg : turretToleranceDeg;
+    }
     public boolean isZoneRequired() { return zoneRequired; }
 
     public void enableTracking(Alliance alliance) {
@@ -139,7 +158,7 @@ public class Outtake implements Subsystem {
 
     public boolean isReadyToFire() {
         return hasValidAutomaticShot()
-                && isAtShotSpeed() && turret.isTurretNearTarget(turretToleranceDeg);
+                && isAtShotSpeed() && turret.isTurretNearTarget(fireTurretToleranceDeg());
     }
 
     private boolean isReadyForRequestedSpeed() {
@@ -179,7 +198,7 @@ public class Outtake implements Subsystem {
         // RPM normally dips during feeding. Check it again only when starting another dump.
         if (automaticRequest == AutomaticFireRequest.NONE || ballCount < 1 || !hasValidAutomaticShot()) {
             automaticFiring = false;
-        } else if (!automaticFiring && isReadyForRequestedSpeed() && turret.isTurretNearTarget(turretToleranceDeg)) {
+        } else if (!automaticFiring && isReadyForRequestedSpeed() && turret.isTurretNearTarget(fireTurretToleranceDeg())) {
             automaticFiring = true;
         }
         if (!manualRequested || !flywheelEnabled || shooter.getTargetRPM() <= 0) {
@@ -205,7 +224,18 @@ public class Outtake implements Subsystem {
     public void logPsiKitData() {
         Logger.recordOutput("Outtake/AutoFiring", automaticFiring);
         Logger.recordOutput("Outtake/ManualFiring", manualFiring);
-        Logger.recordOutput("Outtake/TurretNearTarget", turret.isTurretNearTarget(turretToleranceDeg));
+        Logger.recordOutput("Outtake/TurretNearTarget", turret.isTurretNearTarget(fireTurretToleranceDeg()));
+        // Where the aim math thinks the shot should go (inches, field frame), to check misses against
+        Logger.recordOutput("Aim/Cell", String.valueOf(aim.getCell()));
+        Logger.recordOutput("Aim/TargetX", aim.getTargetX());
+        Logger.recordOutput("Aim/TargetY", aim.getTargetY());
+        Logger.recordOutput("Aim/AimX", aim.getAimX());
+        Logger.recordOutput("Aim/AimY", aim.getAimY());
+        Logger.recordOutput("Aim/TurretX", aim.getTurretX());
+        Logger.recordOutput("Aim/TurretY", aim.getTurretY());
+        Logger.recordOutput("Aim/DistanceIn", aim.getDistance());
+        Logger.recordOutput("Aim/TurretAngleDeg", Math.toDegrees(aim.getTurretAngle()));
+        Logger.recordOutput("Aim/TurretOffsetDeg", turretOffsetDeg);
         turret.logPsiKitData();
     }
 

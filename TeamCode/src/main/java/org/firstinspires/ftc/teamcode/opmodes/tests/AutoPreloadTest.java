@@ -9,8 +9,10 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.autonomous.routines.ShootPreloadRoutine;
 import org.firstinspires.ftc.teamcode.opmodes.autonomous.BaseAutoOpMode;
+import org.psilynx.psikit.ftc.autolog.PsiKitAutoLog;
 
 /** Exercises the same autonomous actions from the existing red corner test placement. */
+@PsiKitAutoLog(rlogPort = 5802)
 @Autonomous(name = "Auto Preload Test", group = "Tests")
 public final class AutoPreloadTest extends BaseAutoOpMode {
     private static final AutoConfig CONFIG = new AutoConfig("Stationary preload", Alliance.RED,

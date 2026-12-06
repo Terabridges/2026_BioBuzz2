@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
+import org.firstinspires.ftc.teamcode.utility.DigitalModeCache;
 import org.firstinspires.ftc.teamcode.utility.intakeUtility.RealTimeBallFilter;
 
 public class Spinner implements Subsystem {
@@ -38,6 +39,8 @@ public class Spinner implements Subsystem {
         sensor2.setMode(DigitalChannel.Mode.INPUT);
         sensor3.setMode(DigitalChannel.Mode.INPUT);
         sensor4.setMode(DigitalChannel.Mode.INPUT);
+        // The SDK re-asks the hub for each pin's mode every 500 ms (~2 ms per sensor); see DigitalModeCache
+        DigitalModeCache.apply(map);
 
         spinner = map.get(DcMotorEx.class, "spinner");
         spinner.setDirection(DcMotorSimple.Direction.REVERSE);
