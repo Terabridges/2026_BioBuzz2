@@ -205,7 +205,7 @@ public class ThreeTipRoutineTest {
     }
 
     @Test
-    public void testShotTimeout_SkipsRemainingScoringAndParks() throws Exception {
+    public void testPreloadTimeout_ContinuesToGarden() throws Exception {
         follower.pose = closeEntry.config.startPose;
         Robot mockRobot = createMockRobot();
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(true);
@@ -214,22 +214,14 @@ public class ThreeTipRoutineTest {
                 new AutoContext(closeEntry.config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
 
         routine.start();
-        routine.update(); // Transitions from WAIT_FOR_HIVE_PRELOAD -> SHOOT_PRELOAD
-
-        // Swap the private shoot Action with a mock reporting TIMED_OUT
         Action timedOutShoot = mock(Action.class);
         when(timedOutShoot.result()).thenReturn(Action.Result.TIMED_OUT);
         setField(routine, "preloadShot", timedOutShoot);
 
         routine.update();
-        routine.update(); // Enter the parking state.
         assertEquals(AutoRoutine.Result.RUNNING, routine.result());
-        assertEquals(1, follower.paths.size());
-        assertRedPark(follower.paths.get(0));
-
-        follower.busy = false;
-        routine.update();
-        assertEquals(AutoRoutine.Result.TIMED_OUT, routine.result());
+        assertTrue(routine.state().contains("Garden"));
+        verify(mockRobot.intake).collect();
     }
 
     @Test
@@ -412,10 +404,11 @@ public class ThreeTipRoutineTest {
         // 4. Assert and Print
         AutoRoutine.Result expectedResult = shot ? AutoRoutine.Result.SUCCEEDED : AutoRoutine.Result.TIMED_OUT;
         assertEquals("Routine should complete correctly based on shot success", expectedResult, routine.result());
+        assertTrue("Routine should attempt the side Flower shot before parking", flow.contains("SHOOT_SIDE_FLOWER"));
         Cell preloadCell = config.startSide == StartSide.REAR ? Cell.FAR : Cell.CLOSE;
         verify(mockRobot.outtake).enableShooting(config.alliance, preloadCell);
         verify(mockRobot.outtake, never()).setTargetCell(preloadCell);
-        if (config.redRouteSide() == StartSide.REAR && shot) {
+        if (config.redRouteSide() == StartSide.REAR) {
             verify(mockRobot.outtake).setTargetCell(preloadCell.opposite());
         } else {
             verify(mockRobot.outtake, never()).setTargetCell(preloadCell.opposite());

@@ -13,15 +13,14 @@ import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 @Configurable
 public final class ShootAction implements Action {
     public static double postPathDelaySeconds = 0.5;
-    // Wait before the auto preload shot. The first shot after power-on / on a fresh battery was
-    // inconsistent; this gives the flywheel time to settle before feeding. Not counted in the timeout.
-    public static double preloadDelaySeconds = 2.0;
+    private static final double PRELOAD_TIMEOUT_FEED_SECONDS = 1.0;
     private static final double EMPTY_CONFIRM_SECONDS = 0.2;
     private enum Phase { WAITING_FOR_FEED, FEEDING, CONFIRMING_EMPTY, DONE }
 
     private final Outtake outtake;
     private final Intake intake;
     private final BooleanSupplier feedingAllowed;
+    private final boolean preload;
     private final double timeoutSeconds;
     private final DoubleSupplier startDelaySeconds;
     private final ElapsedTime timer = new ElapsedTime();
@@ -36,14 +35,14 @@ public final class ShootAction implements Action {
 
     public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                        double timeoutSeconds, boolean skipEmptyBatch) {
-        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, () -> 0);
+        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, () -> 0, false);
     }
 
-    /** The auto preload shot: waits {@link #preloadDelaySeconds} before feeding. */
+    /** The auto preload uses the standard shot delay and waits for stable flywheel speed. */
     public static ShootAction preload(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                                       double timeoutSeconds) {
         return new ShootAction(outtake, intake, feedingAllowed, timeoutSeconds, false,
-                () -> preloadDelaySeconds);
+                () -> postPathDelaySeconds, true);
     }
 
     public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
@@ -54,17 +53,19 @@ public final class ShootAction implements Action {
     public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
                                         boolean skipEmptyBatch, BooleanSupplier usePostPathDelay) {
         return new ShootAction(outtake, intake, () -> true, timeoutSeconds, skipEmptyBatch,
-                () -> usePostPathDelay.getAsBoolean() ? postPathDelaySeconds : 0);
+                () -> usePostPathDelay.getAsBoolean() ? postPathDelaySeconds : 0, false);
     }
 
     private ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
-                        double timeoutSeconds, boolean skipEmptyBatch, DoubleSupplier startDelaySeconds) {
+                        double timeoutSeconds, boolean skipEmptyBatch, DoubleSupplier startDelaySeconds,
+                        boolean preload) {
         if (!Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Shooting requires a positive, finite timeout");
         }
         this.outtake = outtake;
         this.intake = intake;
         this.feedingAllowed = feedingAllowed;
+        this.preload = preload;
         this.timeoutSeconds = timeoutSeconds;
         this.startDelaySeconds = startDelaySeconds;
         machine = new StateMachineBuilder()
@@ -97,7 +98,8 @@ public final class ShootAction implements Action {
         if (result != Result.RUNNING) return;
         double shotElapsed = timer.seconds() - delaySeconds;
         if (shotElapsed < 0) return;
-        if (shotElapsed >= timeoutSeconds) {
+        boolean pastTimeout = shotElapsed >= timeoutSeconds;
+        if (pastTimeout && (!preload || shotElapsed >= timeoutSeconds + PRELOAD_TIMEOUT_FEED_SECONDS)) {
             finish(Result.TIMED_OUT);
             return;
         }
@@ -109,8 +111,10 @@ public final class ShootAction implements Action {
         }
 
         // Outtake owns the readiness checks and retains the feed latch across normal RPM dips.
-        if (feedingAllowed.getAsBoolean()) outtake.requestFire();
-        else outtake.stopFiring();
+        if (!feedingAllowed.getAsBoolean()) outtake.stopFiring();
+        else if (pastTimeout) outtake.requestFireWithoutSpeedCheck();
+        else if (preload) outtake.requestFireAtSettledSpeed();
+        else outtake.requestFire();
     }
 
     @Override public Result result() { return result; }

@@ -134,6 +134,35 @@ public class TwoTipRoutineTest {
         assertTrue(routine.state().contains("Side Flower lineup out of reach"));
     }
 
+    @Test public void preloadAndGardenShotTimeoutsContinueTheRoute() throws Exception {
+        Robot robot = mockRobot();
+        TwoTipRoutine routine = createCompetitionRoutineAt(robot, entry.config, false, "SHOOT_PRELOAD");
+        Action timedOutShot = mock(Action.class);
+        when(timedOutShot.result()).thenReturn(Action.Result.TIMED_OUT);
+        Field preload = TwoTipRoutine.class.getDeclaredField("preloadShot");
+        preload.setAccessible(true);
+        preload.set(routine, timedOutShot);
+        Field shoot = TwoTipRoutine.class.getDeclaredField("shoot");
+        shoot.setAccessible(true);
+        shoot.set(routine, timedOutShot);
+
+        routine.update();
+        assertTrue(routine.state().contains("Start to Garden"));
+        verify(robot.intake).collect();
+
+        Field gardenCollect = TwoTipRoutine.class.getDeclaredField("gardenCollect");
+        gardenCollect.setAccessible(true);
+        Action collection = mock(Action.class);
+        when(collection.isFinished()).thenReturn(true);
+        gardenCollect.set(routine, collection);
+        follower.busy = false;
+        routine.update();
+        follower.busy = false;
+        routine.update();
+        routine.update();
+        assertTrue(routine.state().contains("Turn toward rear Flower"));
+    }
+
     @Test public void bothVariantsLowerTheRampBeforeTheRearApproachAndRaiseItAfterTheShot() throws Exception {
         for (boolean plus : new boolean[] {false, true}) {
             Robot robot = mockRobot();

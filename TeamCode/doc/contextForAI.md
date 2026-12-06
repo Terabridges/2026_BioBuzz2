@@ -243,7 +243,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   to avoid overshoot that sends the last ball long.
 - **Recovery boost** (off: `recoveryBoostEnabled` false): when RPM drops more than 60 below target, use
   `recoveryBoostPower` (0.8) if the PID asks for less. At 1.0 it overshot after 4-ball dumps.
-- `isAtRPM(tol)`; `isShotSpeedSettled()` (in the window for `shotSettleTimeMs`, used by Test Shot).
+- `isAtRPM(tol)`; `isShotSpeedSettled()` (in the window for `shotSettleTimeMs`, used by Test Shot and auto preloads).
 - **Hood** servo 0.39–0.82, `init()` sets 0.76. Not verified that a higher position raises the hood.
 - Logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost`, `Shooter/NearTargetCap` every loop.
 - **Shot tables:** `utility/shooterUtility/ShooterData` (FTCLib `InterpLUT`, distance in inches → RPM, hood,
@@ -422,10 +422,12 @@ code, and ask before assigning empty buttons.
   `context.mechanismAction(robot -> ...)` so Path Test can skip them; such routines need `requiresRobot = true`.
 - Actions: `ShootAction` (spin up, wait for ready, feed a batch; ball count = done), `CollectAction` (collect to
   a ball count), `EnableShootingAction` (aim + spin up continuously).
-- **Preload shot waits 2 s before feeding** (`ShootAction.preload`, Panels `ShootAction.preloadDelaySeconds`),
-  in Two Tip, Three Tip and Preload + Park; the flywheel spins up during the wait and the 5 s shot timeout starts
-  after it. *Why:* the first shot after power-on / on a fresh battery was inconsistent (2026-12-05). After-path
-  shots keep their own 0.5 s wait (`postPathDelaySeconds`).
+- **Preload and standard after-path shots share a 0.5 s delay** (Panels `ShootAction.postPathDelaySeconds`).
+  During spin-up, preload also waits for the flywheel to stay within `Outtake.rpmTolerance` (50 RPM) for
+  `Shooter.shotSettleTimeMs` (150 ms). Leaving the RPM window restarts the settling period. The preload's
+  5 s shot timeout starts after the shared delay. On timeout the preload gets up to 1 s to feed without the RPM
+  check while still requiring a valid Cell and turret alignment. Shot timeouts advance to the next planned step,
+  and the route reports the timeout after its final park. Regular Two Tip's rear Flower recovery skips the after-path delay.
 - To add an auto: measure the start pose into `FieldPoses`, add a paths class, a routine with its own state
   machine and timeouts, then register it in `AutoCatalog.ENTRIES`.
 

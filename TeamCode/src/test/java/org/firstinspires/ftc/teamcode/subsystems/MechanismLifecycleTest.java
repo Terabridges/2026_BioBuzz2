@@ -1,8 +1,11 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
 import static org.junit.Assert.*;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import com.pedropathing.math.Pose;
@@ -286,21 +289,92 @@ public class MechanismLifecycleTest {
         assertTrue(outtake.isFlywheelEnabled());
     }
 
-    @Test public void postPathShotWaitsBeforeRequestingFeed() throws InterruptedException {
+    @Test public void preloadAndPostPathShotsWaitTheSameTimeBeforeRequestingFeed() throws InterruptedException {
         Intake intake = new Intake(map);
         Outtake outtake = mock(Outtake.class);
         double previousDelay = ShootAction.postPathDelaySeconds;
         try {
             ShootAction.postPathDelaySeconds = 0.5;
-            ShootAction shot = ShootAction.afterPath(outtake, intake, 5, false);
-            shot.start();
-            shot.update();
+            ShootAction afterPath = ShootAction.afterPath(outtake, intake, 5, false);
+            ShootAction preload = ShootAction.preload(outtake, intake, () -> true, 5);
+            afterPath.start();
+            preload.start();
+            afterPath.update();
+            preload.update();
             verify(outtake, never()).requestFire();
-            assertEquals(Action.Result.RUNNING, shot.result());
+            verify(outtake, never()).requestFireAtSettledSpeed();
 
             Thread.sleep(550);
-            shot.update();
+            afterPath.update();
+            preload.update();
             verify(outtake).requestFire();
+            verify(outtake).requestFireAtSettledSpeed();
+        } finally {
+            ShootAction.postPathDelaySeconds = previousDelay;
+        }
+    }
+
+    @Test public void preloadRequiresContinuousTimeInRangeAndLatchesTheFeed() throws InterruptedException {
+        Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        outtake.shooter = spy(outtake.shooter);
+        double[] rpmError = {50};
+        doAnswer(call -> rpmError[0] <= call.<Double>getArgument(0)).when(outtake.shooter).isAtRPM(anyDouble());
+        Shooter.shotSettleTimeMs = 150;
+
+        outtake.requestFireAtSettledSpeed();
+        outtake.updateShooting(2);
+        assertTrue(outtake.isReadyToFire());
+        assertFalse(outtake.isAutomaticFiring());
+
+        rpmError[0] = 51;
+        outtake.updateShooting(2);
+        Thread.sleep(170);
+        rpmError[0] = 50;
+        outtake.updateShooting(2);
+        assertFalse(outtake.isAutomaticFiring());
+
+        Thread.sleep(170);
+        outtake.updateShooting(2);
+        assertTrue(outtake.isAutomaticFiring());
+
+        rpmError[0] = 51;
+        outtake.updateShooting(1);
+        assertTrue(outtake.isAutomaticFiring());
+    }
+
+    @Test public void preloadTimeoutAllowsFeedingAtUnsettledSpeedForABoundedTime() throws InterruptedException {
+        Intake intake = new Intake(map);
+        intake.init();
+        intake.spinner.setBallCount(2);
+        Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        double previousDelay = ShootAction.postPathDelaySeconds;
+        try {
+            ShootAction.postPathDelaySeconds = 0;
+            ShootAction shot = ShootAction.preload(outtake, intake, () -> true, 0.2);
+            shot.start();
+            shot.update();
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
+
+            Thread.sleep(220);
+            shot.update();
+            outtake.setTargetCell(TurretAim.Cell.FAR);
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
+
+            outtake.setTargetCell(TurretAim.Cell.CLOSE);
+            outtake.updateShooting(2);
+            assertEquals(Action.Result.RUNNING, shot.result());
+            assertFalse(outtake.isAtShotSpeed());
+            assertTrue(outtake.isAutomaticFiring());
+
+            Thread.sleep(1000);
+            shot.update();
+            assertEquals(Action.Result.TIMED_OUT, shot.result());
+            assertFalse(outtake.isAutomaticFiring());
+            assertIntakeStopped();
         } finally {
             ShootAction.postPathDelaySeconds = previousDelay;
         }

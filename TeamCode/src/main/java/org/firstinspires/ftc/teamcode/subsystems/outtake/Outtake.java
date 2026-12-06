@@ -29,6 +29,7 @@ public class Outtake implements Subsystem {
     // Uses the encoder's real position when it works.
     public static double manualTurretToleranceDeg = 40;
     private static final double HOOD_DEADBAND = 0.002;
+    private enum AutomaticFireRequest { NONE, AT_SPEED, AT_SETTLED_SPEED, WITHOUT_SPEED_CHECK }
 
     private final ShooterData shooterData = new ShooterData();
     private final TurretAim aim = new TurretAim(Alliance.RED);
@@ -38,7 +39,7 @@ public class Outtake implements Subsystem {
     private boolean trackingEnabled;
     private boolean zoneRequired = true; // TeleOp; autonomous turns it off (setZoneRequired)
     private boolean flywheelEnabled;
-    private boolean automaticRequested;
+    private AutomaticFireRequest automaticRequest = AutomaticFireRequest.NONE;
     private boolean manualRequested;
     private boolean automaticFiring;
     private boolean manualFiring;
@@ -108,10 +109,15 @@ public class Outtake implements Subsystem {
     public boolean isFiring() { return automaticFiring || manualFiring; }
 
     /** Allow automatic feeding once the shot is ready. Intake applies the feed request. */
-    public void requestFire() { automaticRequested = true; }
+    public void requestFire() { automaticRequest = AutomaticFireRequest.AT_SPEED; }
+
+    public void requestFireAtSettledSpeed() { automaticRequest = AutomaticFireRequest.AT_SETTLED_SPEED; }
+
+    /** Preload fallback still checks for balls, a valid target Cell, and turret alignment. */
+    public void requestFireWithoutSpeedCheck() { automaticRequest = AutomaticFireRequest.WITHOUT_SPEED_CHECK; }
 
     public void stopFiring() {
-        automaticRequested = false;
+        automaticRequest = AutomaticFireRequest.NONE;
         automaticFiring = false;
     }
 
@@ -134,6 +140,15 @@ public class Outtake implements Subsystem {
     public boolean isReadyToFire() {
         return hasValidAutomaticShot()
                 && isAtShotSpeed() && turret.isTurretNearTarget(turretToleranceDeg);
+    }
+
+    private boolean isReadyForRequestedSpeed() {
+        switch (automaticRequest) {
+            case AT_SPEED: return isAtShotSpeed();
+            case AT_SETTLED_SPEED: return shooter.isShotSpeedSettled();
+            case WITHOUT_SPEED_CHECK: return true;
+            default: return false;
+        }
     }
 
     private boolean hasValidAutomaticShot() {
@@ -162,9 +177,9 @@ public class Outtake implements Subsystem {
         turret.aimAt(aim.getTurretAngle() + Math.toRadians(turretOffsetDeg));
 
         // RPM normally dips during feeding. Check it again only when starting another dump.
-        if (!automaticRequested || ballCount < 1 || !hasValidAutomaticShot()) {
+        if (automaticRequest == AutomaticFireRequest.NONE || ballCount < 1 || !hasValidAutomaticShot()) {
             automaticFiring = false;
-        } else if (isReadyToFire()) {
+        } else if (!automaticFiring && isReadyForRequestedSpeed() && turret.isTurretNearTarget(turretToleranceDeg)) {
             automaticFiring = true;
         }
         if (!manualRequested || !flywheelEnabled || shooter.getTargetRPM() <= 0) {

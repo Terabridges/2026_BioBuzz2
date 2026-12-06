@@ -137,11 +137,10 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 })
                 .state(State.SHOOT_PRELOAD)
                 .loop(preloadShot::update)
-                .transition(() -> preloadShot.result() == Action.Result.TIMED_OUT,
-                        State.TO_PARK, () -> shotFailed = true)
-                .transition(() -> canAdvanceAfter(preloadShot.result() == Action.Result.SUCCEEDED),
+                .transition(() -> canAdvanceAfterShot(preloadShot),
                         isClose ? State.TO_GARDEN : State.TO_FAR_REAR_FLOWER,
                         () -> {
+                            recordShotTimeout(preloadShot);
                             if (isClose) {
                                 context.runMechanism(robot -> robot.intake.collect());
                                 gardenApproach.start();
@@ -160,11 +159,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
                         State.SHOOT_REAR_FLOWER, shoot::start)
                 .state(State.SHOOT_REAR_FLOWER)
                 .loop(shoot::update)
-                .transition(this::shotTimedOut, State.TO_PARK, () -> {
-                    shotFailed = true;
-                    flowerRamp.scheduleRaise();
-                })
-                .transition(() -> canAdvanceAfter(shotComplete()), State.TO_GARDEN, () -> {
+                .transition(() -> canAdvanceAfterShot(shoot), State.TO_GARDEN, () -> {
+                    recordShotTimeout(shoot);
                     flowerRamp.scheduleRaise();
                     context.runMechanism(robot -> {
                         robot.intake.collect();
@@ -191,9 +187,10 @@ public final class ThreeTipRoutine implements AutoRoutine {
                         State.SHOOT_GARDEN, shoot::start)
                 .state(State.SHOOT_GARDEN)
                 .loop(shoot::update)
-                .transition(this::shotTimedOut, State.TO_PARK, () -> shotFailed = true)
-                .transition(() -> canAdvanceAfter(shotComplete()), State.TURN_TO_SIDE_FLOWER, () ->
-                        follower.hold(new Pose(follower.pose().x(), follower.pose().y(), turnTarget.heading())))
+                .transition(() -> canAdvanceAfterShot(shoot), State.TURN_TO_SIDE_FLOWER, () -> {
+                    recordShotTimeout(shoot);
+                    follower.hold(new Pose(follower.pose().x(), follower.pose().y(), turnTarget.heading()));
+                })
 
                 // --- SHARED LEG 2: SIDE FLOWER -> SHOOT -> PARK ---
                 .state(State.TURN_TO_SIDE_FLOWER)
@@ -219,8 +216,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 })
                 .state(State.SHOOT_SIDE_FLOWER)
                 .loop(shoot::update)
-                .transition(this::shotTimedOut, State.TO_PARK, () -> shotFailed = true)
-                .transition(() -> canAdvanceAfter(shotComplete()), State.TO_PARK)
+                .transition(() -> canAdvanceAfterShot(shoot), State.TO_PARK, () -> recordShotTimeout(shoot))
 
                 // --- PARK & END ---
                 .state(State.TO_PARK)
@@ -242,8 +238,13 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 || (pathTest && advancePressed);
     }
 
-    private boolean shotComplete() { return shoot.result() == Action.Result.SUCCEEDED; }
-    private boolean shotTimedOut() { return shoot.result() == Action.Result.TIMED_OUT; }
+    private boolean canAdvanceAfterShot(Action shot) {
+        return shot.result() == Action.Result.TIMED_OUT || canAdvanceAfter(shot.result() == Action.Result.SUCCEEDED);
+    }
+
+    private void recordShotTimeout(Action shot) {
+        if (shot.result() == Action.Result.TIMED_OUT) shotFailed = true;
+    }
 
     private boolean canLeaveIntakePath(boolean pathFinished, Action collect, double waitSeconds, double shimmyInches) {
         Follower follower = context.follower;

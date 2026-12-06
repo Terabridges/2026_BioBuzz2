@@ -148,12 +148,11 @@ public final class TwoTipRoutine implements AutoRoutine {
 
                 .state(State.SHOOT_PRELOAD)
                 .loop(preloadShot::update)
-                .transition(() -> preloadShot.result() == Action.Result.TIMED_OUT,
-                        State.TO_PARK, () -> timedOutShot = State.SHOOT_PRELOAD)
                 // BRANCH: Close goes to Garden. Far skips directly to the Flower.
-                .transition(() -> preloadShot.result() == Action.Result.SUCCEEDED && (!pathTest || advancePressed),
+                .transition(() -> canAdvanceAfterShot(preloadShot, !pathTest || advancePressed),
                         isClose ? State.TO_GARDEN : State.LOWER_RAMP,
                         () -> {
+                            recordShotTimeout(preloadShot, State.SHOOT_PRELOAD);
                             if (isClose) {
                                 context.runMechanism(robot -> robot.intake.collect());
                                 gardenApproach.start();
@@ -177,8 +176,10 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .transition(this::canAdvanceAfterDrive, State.SHOOT_GARDEN, shoot::start)
                 .state(State.SHOOT_GARDEN)
                 .loop(shoot::update)
-                .transition(this::shotTimedOut, State.TO_PARK, () -> timedOutShot = State.SHOOT_GARDEN)
-                .transition(this::shotComplete, State.TURN_TO_FLOWER, () -> follower.hold(turnTarget))
+                .transition(() -> canAdvanceAfterShot(shoot, true), State.TURN_TO_FLOWER, () -> {
+                    recordShotTimeout(shoot, State.SHOOT_GARDEN);
+                    follower.hold(turnTarget);
+                })
                 .state(State.TURN_TO_FLOWER)
                 .transition(() -> canAdvanceAfter(atTurnTarget(follower.pose(), turnTarget)),
                         State.LOWER_RAMP, this::prepareFlowerGrab)
@@ -215,15 +216,12 @@ public final class TwoTipRoutine implements AutoRoutine {
                         })
                 .state(State.SHOOT_FLOWER)
                 .loop(shoot::update)
-                .transition(this::shotTimedOut,
+                .transition(() -> canAdvanceAfterShot(shoot, sideFlowerShot == null || !pathTest || advancePressed),
                         sideFlowerShot == null ? State.TO_PARK : State.TO_SIDE_FLOWER,
                         () -> {
-                            timedOutShot = State.SHOOT_FLOWER;
+                            recordShotTimeout(shoot, State.SHOOT_FLOWER);
                             flowerRamp.scheduleRaise();
                         })
-                .transition(() -> shotComplete() && (sideFlowerShot == null || !pathTest || advancePressed),
-                        sideFlowerShot == null ? State.TO_PARK : State.TO_SIDE_FLOWER,
-                        flowerRamp::scheduleRaise)
 
                 .state(State.TO_SIDE_FLOWER)
                 .onEnter(() -> {
@@ -263,10 +261,8 @@ public final class TwoTipRoutine implements AutoRoutine {
                 })
                 .state(State.SHOOT_SIDE_FLOWER)
                 .loop(() -> sideFlowerShot.update())
-                .transition(() -> sideFlowerShot.result() == Action.Result.TIMED_OUT,
-                        State.TO_PARK, () -> timedOutShot = State.SHOOT_SIDE_FLOWER)
-                .transition(() -> sideFlowerShot.result() == Action.Result.SUCCEEDED && (!pathTest || advancePressed),
-                        State.TO_PARK)
+                .transition(() -> canAdvanceAfterShot(sideFlowerShot, !pathTest || advancePressed),
+                        State.TO_PARK, () -> recordShotTimeout(sideFlowerShot, State.SHOOT_SIDE_FLOWER))
 
                 .state(State.TO_PARK)
                 .onEnter(() -> ParkPaths.followFromCurrentPose(follower, context.config.alliance,
@@ -276,8 +272,14 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .build();
     }
 
-    private boolean shotComplete() { return shoot.result() == Action.Result.SUCCEEDED; }
-    private boolean shotTimedOut() { return shoot.result() == Action.Result.TIMED_OUT; }
+    private boolean canAdvanceAfterShot(Action shot, boolean advanceOnSuccess) {
+        return shot.result() == Action.Result.TIMED_OUT
+                || (advanceOnSuccess && shot.result() == Action.Result.SUCCEEDED);
+    }
+
+    private void recordShotTimeout(Action shot, State shotState) {
+        if (shot.result() == Action.Result.TIMED_OUT) timedOutShot = shotState;
+    }
 
     private void startRearFlowerShot() {
         context.runMechanism(robot -> robot.intake.stopCollecting());
