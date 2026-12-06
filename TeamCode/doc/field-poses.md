@@ -48,6 +48,8 @@ offset the reference for chassis clearance and mechanism reach in each path.
 The Garden strips and Loading Zones are too shallow to treat their centers as
 generic robot-center targets. Flower anchors mark the wall attachment, so measure
 the ring center and intake/scoring offset before choosing a Flower drive pose.
+Flower intake approaches use a 12.8843-inch robot-center distance from the wall, taken from the tested
+Two Tip Plus side Flower endpoint. This is about 4.70 inches from the front of the chassis when square to the wall.
 
 The frame occupies the center of the field; its nominal width/depth are
 49.46 x 38.95 inches. `HIVE_FRAME_CENTER` is not a waypoint through the structure.

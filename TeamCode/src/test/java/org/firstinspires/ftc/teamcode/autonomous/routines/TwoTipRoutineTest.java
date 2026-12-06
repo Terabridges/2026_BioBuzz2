@@ -63,8 +63,8 @@ public class TwoTipRoutineTest {
 
         assertFlowerPose(follower.paths.get(1).endPose(), 116.5, -159.3045);
         assertFlowerPose(follower.paths.get(2).get(0), 116.5, 90);
-        assertFlowerPose(follower.paths.get(2).endPose(), 125.375, 90);
-        assertFlowerPose(follower.paths.get(3).get(0), 125.375, 90);
+        assertFlowerPose(follower.paths.get(2).endPose(), 128.6157, 90);
+        assertFlowerPose(follower.paths.get(3).get(0), 128.6157, 90);
         Pose park = follower.paths.get(3).endPose();
         assertEquals(12.0, park.x(), 1e-6);
         assertEquals(106.75, park.y(), 1e-6);
@@ -180,7 +180,7 @@ public class TwoTipRoutineTest {
             Thread.sleep(250);
             routine.update();
             assertEquals(1, follower.paths.size());
-            assertFlowerPose(follower.paths.get(0).endPose(), 125.375, 90);
+            assertFlowerPose(follower.paths.get(0).endPose(), 128.6157, 90);
 
             finishFlowerCollection(routine, Action.Result.SUCCEEDED);
             follower.busy = false;

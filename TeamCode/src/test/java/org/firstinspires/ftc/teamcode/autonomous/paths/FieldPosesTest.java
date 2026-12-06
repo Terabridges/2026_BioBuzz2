@@ -71,6 +71,25 @@ public class FieldPosesTest {
         assertEquals(0, ftc[1], 1e-9);
     }
 
+    @Test public void allFlowerIntakePathsUseTheTestedSideWallDistance() {
+        for (Alliance alliance : Alliance.values()) {
+            boolean red = alliance == Alliance.RED;
+            Pose farStart = red ? FieldPoses.RED_REAR_START : FieldPoses.BLUE_AUDIENCE_START;
+            double endWallY = red ? 128.6157 : 12.8843;
+            double sideWallX = red ? 12.8843 : 128.6157;
+            TwoTipPaths twoTip = new TwoTipPaths(farStart, alliance);
+            ThreeTipPaths threeTip = new ThreeTipPaths(farStart, alliance);
+            Pose plusLineup = TwoTipPaths.sideFlowerLineup(alliance);
+
+            assertEquals(endWallY, twoTip.rearFlowerApproach.endPose().y(), 1e-9);
+            assertEquals(endWallY, twoTip.farPreloadToRearFlower.endPose().y(), 1e-9);
+            assertEquals(endWallY, threeTip.farStartToRearFlower.endPose().y(), 1e-9);
+            assertEquals(sideWallX, TwoTipPaths.sideFlowerApproach(plusLineup, alliance).endPose().x(), 1e-9);
+            assertEquals(sideWallX, threeTip.closeGardenToSideFlower.endPose().x(), 1e-9);
+            assertEquals(sideWallX, threeTip.farGardenToSideFlower.endPose().x(), 1e-9);
+        }
+    }
+
     @Test public void parkSpotsUseTheNewZoneCentersAndKeepFieldDirections() {
         double endOffset = 6.5 + HALF_L;
         assertPose(ParkPaths.parkPose(Alliance.RED, ParkSpot.MIDDLE), 12, 106.75, 90);

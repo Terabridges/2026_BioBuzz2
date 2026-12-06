@@ -11,6 +11,9 @@ import org.firstinspires.ftc.teamcode.config.RobotGeometry;
  * Headings are radians, counterclockwise from +X.
  */
 public final class FieldPoses {
+    /** Robot-center distance from the wall at the tested Two Tip Plus side Flower intake pose. */
+    public static final double FLOWER_INTAKE_WALL_DISTANCE_INCHES = 12.8843;
+
     public static final Pose RED_AUDIENCE_START = new Pose(
             FieldLandmarks.tileSeam(1) + RobotGeometry.robotHalfWidth,
             RobotGeometry.robotHalfLength + RobotGeometry.wall, Math.toRadians(270));
@@ -67,19 +70,20 @@ public final class FieldPoses {
                 REAR_FLOWER_ANCHOR.x(), REAR_FLOWER_ANCHOR.y() - 25.0, -159.3045);
         public static final Pose REAR_FLOWER_FACING_WALL = REAR_FLOWER_LINEUP.withHeading(Math.PI / 2);
         public static final Pose REAR_FLOWER_INTAKE = DEGREES.of(
-                REAR_FLOWER_ANCHOR.x(), REAR_FLOWER_ANCHOR.y() - 16.125, 90);
+                REAR_FLOWER_ANCHOR.x(), REAR_FLOWER_ANCHOR.y() - FLOWER_INTAKE_WALL_DISTANCE_INCHES, 90);
         public static final Pose SIDE_FLOWER_TRANSIT_CONTROL =
                 new Pose(32, FieldLandmarks.FLOWER_PARK_LEFT_WALL_ANCHOR.y());
 
         // --- Far Points ---
-        public static final Pose FAR_PRELOAD_TO_REAR_FLOWER = DEGREES.of(46.4991, 131.2623, 90);
+        public static final Pose FAR_PRELOAD_TO_REAR_FLOWER = DEGREES.of(
+                46.4991, REAR_FLOWER_INTAKE.y(), 90);
         public static final Pose FAR_PRELOAD_TO_REAR_FLOWER_CONTROL = DEGREES.of(46.5753, 102.6211, 0);
 
-        public static final Pose FAR_SEGMENT_1_START = DEGREES.of(46.4991, 131.2623, 270);
-        public static final Pose FAR_SEGMENT_1_END = DEGREES.of(46.4991, 131.2623, 90);
+        public static final Pose FAR_SEGMENT_1_START = FAR_PRELOAD_TO_REAR_FLOWER.withHeading(Math.toRadians(270));
+        public static final Pose FAR_SEGMENT_1_END = FAR_PRELOAD_TO_REAR_FLOWER;
 
-        public static final Pose FAR_SEGMENT_2_START = DEGREES.of(46.4991, 131.2623, 90);
-        public static final Pose FAR_SEGMENT_2_END = DEGREES.of(46.4991, 131.2623, 90);
+        public static final Pose FAR_SEGMENT_2_START = FAR_PRELOAD_TO_REAR_FLOWER;
+        public static final Pose FAR_SEGMENT_2_END = FAR_PRELOAD_TO_REAR_FLOWER;
 
 
         private TwoTip() {}
@@ -106,7 +110,8 @@ public final class FieldPoses {
         public static final Pose GARDEN = TwoTip.GARDEN;
 
         public static final Pose GARDEN_TO_SIDE_FLOWER_CONTROL = DEGREES.of(45.0348, 49.113, 0);
-        public static final Pose SIDE_FLOWER = DEGREES.of(12.8843, 46.4092, 180);
+        public static final Pose SIDE_FLOWER = DEGREES.of(
+                PARK_FLOWER_ANCHOR.x() + FLOWER_INTAKE_WALL_DISTANCE_INCHES, 46.4092, 180);
 
         public static final Pose FLOWER_SEGMENT_1_START = SIDE_FLOWER.withHeading(Math.toRadians(270));
         public static final Pose FLOWER_SEGMENT_1_END = FLOWER_SEGMENT_1_START;
@@ -121,12 +126,12 @@ public final class FieldPoses {
         // -------------- FAR POSES (Rear) ----------
         // ==========================================
 
-        public static final Pose FAR_PRELOAD_TO_REAR_FLOWER = DEGREES.of(46.4991, 131.2623, 90);
-        public static final Pose FAR_PRELOAD_TO_REAR_FLOWER_CONTROL = DEGREES.of(46.5753, 102.6211, 0);
-        public static final Pose FAR_PRELOAD_SEG1_START = DEGREES.of(46.4991, 131.2623, 90);
-        public static final Pose FAR_PRELOAD_SEG1_END = DEGREES.of(46.4991, 131.2623, 90);
-        public static final Pose FAR_PRELOAD_SEG2_START = DEGREES.of(46.4991, 131.2623, 90);
-        public static final Pose FAR_PRELOAD_SEG2_END = DEGREES.of(46.4991, 131.2623, 90);
+        public static final Pose FAR_PRELOAD_TO_REAR_FLOWER = TwoTip.FAR_PRELOAD_TO_REAR_FLOWER;
+        public static final Pose FAR_PRELOAD_TO_REAR_FLOWER_CONTROL = TwoTip.FAR_PRELOAD_TO_REAR_FLOWER_CONTROL;
+        public static final Pose FAR_PRELOAD_SEG1_START = FAR_PRELOAD_TO_REAR_FLOWER;
+        public static final Pose FAR_PRELOAD_SEG1_END = FAR_PRELOAD_TO_REAR_FLOWER;
+        public static final Pose FAR_PRELOAD_SEG2_START = FAR_PRELOAD_TO_REAR_FLOWER;
+        public static final Pose FAR_PRELOAD_SEG2_END = FAR_PRELOAD_TO_REAR_FLOWER;
 
         // Note: Using visualizer's exact -90 to 270 bounds to ensure Pedro heading interpolates correctly
         public static final Pose FAR_REAR_FLOWER_TO_GARDEN = DEGREES.of(8.5, 8.0, -90);
@@ -138,7 +143,7 @@ public final class FieldPoses {
         public static final Pose FAR_GARDEN_SEG3_END = DEGREES.of(8.5, 8.0, 270);
 
         public static final Pose FAR_GARDEN_TO_SIDE_FLOWER_CONTROL = DEGREES.of(65.1152, 47.7503, 0);
-        public static final Pose FAR_SIDE_FLOWER = DEGREES.of(12.2113, 47.1188, 180);
+        public static final Pose FAR_SIDE_FLOWER = DEGREES.of(SIDE_FLOWER.x(), 47.1188, 180);
 
         public static final Pose FAR_SIDE_FLOWER_SEG1_START = FAR_SIDE_FLOWER.withHeading(Math.toRadians(270));
         public static final Pose FAR_SIDE_FLOWER_SEG1_END = FAR_SIDE_FLOWER_SEG1_START;
@@ -154,7 +159,7 @@ public final class FieldPoses {
                 AUDIENCE_FLOWER_ANCHOR.x(), AUDIENCE_FLOWER_ANCHOR.y() + 25.0, 180);
         public static final Pose AUDIENCE_FLOWER_FACING_WALL = AUDIENCE_FLOWER_LINEUP.withHeading(Math.toRadians(270));
         public static final Pose AUDIENCE_FLOWER_INTAKE = DEGREES.of(
-                AUDIENCE_FLOWER_ANCHOR.x(), AUDIENCE_FLOWER_ANCHOR.y() + 16.125, 270);
+                AUDIENCE_FLOWER_ANCHOR.x(), AUDIENCE_FLOWER_ANCHOR.y() + FLOWER_INTAKE_WALL_DISTANCE_INCHES, 270);
 
         private ThreeTip() {}
     }
