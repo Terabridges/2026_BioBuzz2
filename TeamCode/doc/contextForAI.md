@@ -79,7 +79,7 @@ points.
   scoring mechanisms unless asked. Extra points without new mechanisms: leave, park, Pollen left in our Cell.
 - **Never shoot at the other alliance's hive.**
 - **Turret aiming uses odometry, not vision:** the Pinpoint pose plus the Cell's field position (`TurretAim`).
-- **The Cell aimed at depends on which half the robot is on** (y < 72 → close Cell), with a band, even if that
+- **The Cell aimed at depends on which half the robot is on** (y < 70.75 → close Cell), with a band, even if that
   Cell is tipped down: you can't shoot the far Cell from the audience half or vice versa.
 - **HuskyLens** is meant to tell which Cell is open (its tags are visible) — mostly for auto, not used yet.
   **Limelight** finds Pollen on the floor (neural detector) for auto-intake.
@@ -200,15 +200,14 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   both reversed. Max velocity ~84.9 in/s forward, ~69.0 strafe (autotuned).
 - **`FollowerManager`** is the only class that updates/stops a follower. A competition auto that ends cleanly
   hands its follower (and pose) to TeleOp (`FollowerManager.forTeleOp`); otherwise TeleOp builds a fresh one.
-- **Team field frame (Pedro):** inches, 0–144, heading radians CCW from +x. **(0, 0) is the audience-side left
+- **Team field frame (Pedro Visualizer):** inches, 0–141.5, heading radians CCW from +x. **(0, 0) is the audience-side left
   corner seen from the audience; +x along the audience wall to the right, +y away from the audience.** Seams
-  V–Z → x 24…120, rows 1–5 → y 24…120, center (72, 72).
-- **Red ↔ blue** in TeleOp and `TurretAim` is a **mirror across x = 72** (`x → 144 − x`, heading → π − heading),
-  so a close Cell stays close. Auto start poses instead use `FieldPoses.rotateForOppositeAlliance` (180° about
-  the center). Which is right for the real field isn't confirmed (section 14).
+  V–Z → x 22.75…118.75, rows 1–5 → y 22.75…118.75, center (70.75, 70.75).
+- **Red ↔ blue** in TeleOp and `TurretAim` is a **mirror across x = 70.75** (`x → 141.5 − x`, heading → π − heading),
+  so a close Cell stays close. Auto routes use `FieldPoses.rotateForOppositeAlliance` (180° about the center).
 - **Wall gap rule:** every pose against a wall is moved *away* from it by `RobotGeometry.wall` (1 in.).
-- `PoseLogging` converts to FTC center-origin meters for logs (`ftcX = 72 − pedroY`, `ftcY = pedroX − 72`,
-  heading + 90°); carried over from DECODE, not checked against BIOBUZZ.
+- `PoseLogging` converts to FTC center-origin meters for logs. The translated and rotated coordinates in inches
+  are `ftcX = 70.75 − pedroY`, `ftcY = pedroX − 70.75`, and heading + 90°.
 
 ### Intake (`Ramp`, `Spinner`, `Transfer`, `Intake`)
 
@@ -306,8 +305,8 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 
 - `update(pose, velocity)` each loop → `getTurretAngle()` (robot frame, CCW+), `getDistance()` (the table
   input), `getCell()`, `isInZone()`.
-- **Red Cells: close (59.25, 56.2), far (59.25, 87.8)** (Panels; blue mirrored). Close/far picked from robot y
-  with hysteresis (`cellSwitchY` 72 ± 6).
+- **Red Cells: close (58, 54.95), far (58, 86.55)** (Panels; blue mirrored). Close/far picked from robot y
+  with hysteresis (`cellSwitchY` 70.75 ± 6).
 - **Turret pivot is 0.748 in. behind the robot center**, centered side to side (robot 16.4 × 15.2 in.).
 - **Shoot on the move (lead):** aims at a virtual target = Cell − robot velocity × flight time, iterated 5×
   because flight time depends on distance. Both the turret and the RPM/hood use the led distance;
@@ -317,7 +316,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 - **Target shift** (`targetShiftEnabled`, **off**): moves the aim point sideways when shooting at an angle.
   When on it also changes the table distance, so the tables must match.
 - **Shooting zone** (TeleOp auto shoot only): tile columns 2–4 from the alliance's side wall and the first
-  32 in. from the wall behind the target Cell (red close: 24 ≤ x ≤ 96, y ≤ 32). Autonomous calls
+  30.75 in. from the wall behind the target Cell (red close: 22.75 ≤ x ≤ 94.75, y ≤ 30.75). Autonomous calls
   `Outtake.setZoneRequired(false)`.
 
 ### Lights
@@ -404,14 +403,14 @@ code, and ask before assigning empty buttons.
   choices carry over if another routine is picked.
 - **Park** (`ParkPaths.parkPose`): x from `FieldPoses.RED_PARK` (~6.6 in. of the robot inside the zone).
   Bottom/Top move the robot along the zone so only `PARK_ZONE_OVERLAP_INCHES` (5) of its length is inside,
-  leaving most of the 23 in. zone for the partner. Red y: 93.3 / 108 / 122.7; blue y: 21.3 / 36 / 50.7.
+  leaving most of the 23 in. zone for the partner. Red y is about 92.1 / 106.75 / 121.4. Blue y is about 20.1 / 34.75 / 49.4.
 - **Park route** (`ParkPaths.plan`, planned in the Red frame, Blue rotated): at Bottom/Top the rest of the
   zone is treated as a partner robot (18 in. square against the wall, 2 in. past our parked robot). The direct
   route (via the side-Flower clearance point (36, 60) when starting in the audience half) is checked by
   sweeping our footprint along the Bezier with linear heading. If it would hit the partner (1 in. clearance),
   the route becomes a curve out to an entry point level with the park spot (~32 in. from the wall) and a
   straight slide in at the park heading (`Paths.path(curve, line)`). Starting past the partner's far end, the
-  curve first swings out at that end, pushed farther out until it clears. Plot: `doc/park-paths.png`.
+  curve first swings out at that end, pushed farther out until it clears.
 - Selection: alliance → start side (`AUDIENCE` / `REAR`) → routine. `AutoConfig` holds the start pose; every
   entry needs its own pose (no automatic mirroring).
 - **Registered:** **Two Tip** (red, audience side): shoot preload → Garden collect → cross field → shoot →

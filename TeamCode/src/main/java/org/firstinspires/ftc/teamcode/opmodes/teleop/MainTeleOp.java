@@ -314,8 +314,8 @@ public class MainTeleOp extends OpMode {
 
     /**
      * Pose for the selected alliance and corner when starting fresh or overriding the autonomous pose.
-     * Red close is startX/startY/startHeadingDeg. Blue mirrors it across x = 72 (right wall), far mirrors it
-     * across y = 72 (rear wall, facing the audience), so all four match FieldPoses.allianceCorner with the
+     * Red close is startX/startY/startHeadingDeg. Blue mirrors it across the field's X centerline (right wall),
+     * far mirrors it across the Y centerline (rear wall), so all four match FieldPoses.allianceCorner with the
      * default values. Before 2026-12-02 every alliance and corner got red close, so the turret aimed from the
      * wrong spot and field-centric was off by 180 deg in a far corner.
      */

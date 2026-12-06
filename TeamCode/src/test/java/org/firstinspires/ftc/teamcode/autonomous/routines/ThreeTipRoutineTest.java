@@ -433,7 +433,7 @@ public class ThreeTipRoutineTest {
                 assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(5).endPose()), 1e-6);
                 Pose park = redPaths.get(6).endPose();
                 assertEquals(12, park.x(), 1e-6);
-                assertEquals(116, park.y(), 1e-6);
+                assertEquals(106.75, park.y(), 1e-6);
             }
             for (int i = 0; i < redPaths.size(); i++) {
                 for (int sample = 0; sample <= 20; sample++) {
@@ -530,7 +530,7 @@ public class ThreeTipRoutineTest {
     private static void assertRedPark(Path path) {
         Pose end = path.endPose();
         assertEquals(12.0, end.x(), 1e-6);
-        assertEquals(100.0, end.y(), 1e-6);
+        assertEquals(106.75, end.y(), 1e-6);
         assertEquals(FieldPoses.RED_PARK.heading(), end.heading(), 1e-6);
     }
 

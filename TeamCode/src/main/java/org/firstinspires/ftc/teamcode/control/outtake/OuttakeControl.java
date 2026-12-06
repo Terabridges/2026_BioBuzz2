@@ -31,7 +31,7 @@ import org.psilynx.psikit.core.Logger;
  *   Y   manual shot (hold): turns the flywheel on and fires for as long as Y is held, starting once the
  *       flywheel is at speed and the turret is on target (Outtake.manualTurretToleranceDeg). Ignores the ball
  *       count and the zone. Letting go stops it
- *   D-pad down   switch the target Cell (the one that's open): close (y < 72) or far. Starts on close
+ *   D-pad down   switch the target Cell (the one that's open): audience-side or rear. Starts on close
  * Gamepad 2 (offsets for when shots land a bit off)
  *   Y                    switch the target Cell, same as gamepad 1 D-pad down
  *   D-pad up / down      hood offset

@@ -81,11 +81,10 @@ public class AutoContextTest {
             ArgumentCaptor<Path> park = ArgumentCaptor.forClass(Path.class);
             verify(follower).follow(park.capture());
             boolean red = entry.config.alliance == Alliance.RED;
-            boolean approachFromAudienceWall = entry.config.startPose.y() < 72;
             Pose center = red ? FieldPoses.RED_PARK : FieldPoses.BLUE_PARK;
             Pose end = park.getValue().endPose();
-            assertEquals(red ? 12.0 : 132.0, end.x(), 1e-6);
-            assertEquals(center.y() + (approachFromAudienceWall ? -8.0 : 8.0), end.y(), 1e-6);
+            assertEquals(red ? 12.0 : 129.5, end.x(), 1e-6);
+            assertEquals(red ? 106.75 : 34.75, end.y(), 1e-6);
             assertEquals(0, Math.IEEEremainder(end.heading() - center.heading(), 2 * Math.PI), 1e-6);
 
             routine.update();

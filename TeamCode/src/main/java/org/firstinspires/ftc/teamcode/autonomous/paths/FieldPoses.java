@@ -12,7 +12,7 @@ import org.firstinspires.ftc.teamcode.config.RobotGeometry;
  */
 public final class FieldPoses {
     public static final Pose RED_AUDIENCE_START = new Pose(
-            24.0 + RobotGeometry.robotHalfWidth,
+            FieldLandmarks.tileSeam(1) + RobotGeometry.robotHalfWidth,
             RobotGeometry.robotHalfLength + RobotGeometry.wall, Math.toRadians(270));
 
     public static final Pose RED_REAR_START = new Pose(
@@ -86,10 +86,9 @@ public final class FieldPoses {
     }
 
     /** Three Tip waypoints, styled to match TwoTip conventions. */
-    /** Three Tip waypoints, styled to match TwoTip conventions. */
     public static final class ThreeTip {
         private static final PoseFactory DEGREES = PoseFactory.degrees();
-        private static final Pose AUDIENCE_FLOWER_ANCHOR = FieldLandmarks.FLOWER_AUDIENCE_LEFT_WALL_ANCHOR;
+        private static final Pose AUDIENCE_FLOWER_ANCHOR = FieldLandmarks.FLOWER_AUDIENCE_RIGHT_WALL_ANCHOR;
         private static final Pose PARK_FLOWER_ANCHOR = FieldLandmarks.FLOWER_PARK_LEFT_WALL_ANCHOR;
         private static final Pose REAR_FLOWER_ANCHOR = FieldLandmarks.FLOWER_REAR_LEFT_WALL_ANCHOR;
 
