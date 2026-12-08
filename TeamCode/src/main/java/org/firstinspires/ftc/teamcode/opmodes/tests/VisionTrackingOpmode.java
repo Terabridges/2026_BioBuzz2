@@ -108,8 +108,19 @@ public class VisionTrackingOpmode extends OpMode {
 
     public void controlsTelemetryUpdate() {
         if (telemetryTimer.milliseconds() > 200) {
-            joinedTelemetry.addData("Dist", Math.hypot(follower.pose().x() - robot.vision.getBestClusterPose(follower.pose()).x(), follower.pose().y() - robot.vision.getBestClusterPose(follower.pose()).y()));
-            joinedTelemetry.addData("Target Pose", robot.vision.getBestClusterPose(follower.pose()));
+            // 1. Get the target pose once and save it
+            Pose targetPose = robot.vision.getBestClusterPose(follower.pose());
+
+            // 2. Safely check if it exists before trying to read .x() or .y()
+            if (targetPose != null) {
+                double distance = Math.hypot(follower.pose().x() - targetPose.x(), follower.pose().y() - targetPose.y());
+                joinedTelemetry.addData("Dist", distance);
+                joinedTelemetry.addData("Target Pose", targetPose);
+            } else {
+                joinedTelemetry.addData("Dist", "No target visible");
+                joinedTelemetry.addData("Target Pose", "null");
+            }
+
             for (Control c : controls) {
                 c.addTelemetry(joinedTelemetry);
             }
