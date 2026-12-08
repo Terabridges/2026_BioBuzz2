@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.autonomous.routines;
 
 import android.annotation.SuppressLint;
 
+import com.pedropathing.api.Paths;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -19,6 +20,7 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.ParkPaths;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
 import org.firstinspires.ftc.teamcode.autonomous.paths.ThreeTipPaths;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
+import org.firstinspires.ftc.teamcode.utility.visionUtility.TrackingControl;
 
 /** Unified Three Tip route handling both Close (Audience, 4 paths) and Far (Rear, 5 paths) start sides. */
 public final class ThreeTipRoutine implements AutoRoutine {
@@ -29,7 +31,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private static final double SHIMMY_STEP_SECONDS = 0.25;
     private static final double GARDEN_SHIMMY_INCHES = 2.0;
     private static final double FLOWER_SHIMMY_INCHES = 1.0;
-
+    private static final double MIN_TIME_FOR_VISION_CLEANUP_SECONDS = 4.5;
 
     private enum State {
         WAIT_FOR_HIVE_PRELOAD("Waiting for hive tip (Preload)"),
@@ -44,11 +46,16 @@ public final class ThreeTipRoutine implements AutoRoutine {
         WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN("Waiting for alliance & hive tip (Garden)"),
         SHOOT_GARDEN("Shoot Garden"),
 
-        // Shared Side Flower leg (Garden -> Side Flower -> Shoot -> Park)
+        // Shared Side Flower leg (Garden -> Side Flower -> Shoot -> Vision Cleanup -> Park)
         TURN_TO_SIDE_FLOWER("Turn toward Side Flower"),
         TO_SIDE_FLOWER("Drive to Side Flower"),
         DRIVE_SIDE_FLOWER_TO_SHOOT("Drive Side Flower to Shoot"),
         SHOOT_SIDE_FLOWER("Shoot Side Flower"),
+
+        // Vision Cleanup leg
+        VISION_CLEANUP_FETCH("Vision Cleanup: Fetching Pollen"),
+        VISION_CLEANUP_ALIGN("Vision Cleanup: Aligning for Shot"),
+        VISION_CLEANUP_SHOOT("Vision Cleanup: Shooting Pollen"),
 
         TO_PARK("Drive to Park"),
         DONE("");
@@ -75,6 +82,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private final Action gardenCollect;
     private final Action flowerCollect;
 
+    private final ElapsedTime autoTimer = new ElapsedTime();
     private final ElapsedTime collectionTimer = new ElapsedTime();
     private final ElapsedTime waitTimer = new ElapsedTime();
     private final ElapsedTime allianceTimer = new ElapsedTime();
@@ -89,6 +97,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private Result result = Result.READY;
 
     private boolean isHiveTipped = false;
+    private boolean validVisionTargetFound = false;
+    private Path visionAlignPath;
 
     public ThreeTipRoutine(AutoContext context) {
         this.context = context;
@@ -96,6 +106,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
         this.waitForHive = context.config.hasHiveWait();
         this.pathTest = context.mode == AutoContext.Mode.PATH_TEST;
         this.isClose = context.config.redRouteSide() == StartSide.AUDIENCE;
+
 
         preloadCell = context.config.startSide == StartSide.AUDIENCE ? TurretAim.Cell.CLOSE : TurretAim.Cell.FAR;
 
@@ -181,7 +192,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
                             waitTimer.reset();
                         })
                 .state(State.WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN)
-                // If Far (!isClose) bypass instantly. Otherwise require Alliance + Hive timers.
+                // If Far (!isClose) bypass instantly. Otherwise, require Alliance + Hive timers.
                 .transition(() -> !isClose || ((allianceTimer.seconds() >= context.config.partnerWaitSeconds || (pathTest && advancePressed))
                                 && hiveConditionMet()),
                         State.SHOOT_GARDEN, shoot::start)
@@ -192,7 +203,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
                     follower.hold(new Pose(follower.pose().x(), follower.pose().y(), turnTarget.heading()));
                 })
 
-                // --- SHARED LEG 2: SIDE FLOWER -> SHOOT -> PARK ---
+                // --- SHARED LEG 2: SIDE FLOWER -> SHOOT -> VISION CLEANUP / PARK ---
                 .state(State.TURN_TO_SIDE_FLOWER)
                 .transition(() -> canAdvanceAfter(atTurnTarget(follower.pose(), turnTarget)),
                         State.TO_SIDE_FLOWER, () -> startFlowerGrab(sideFlowerApproach))
@@ -216,6 +227,44 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 })
                 .state(State.SHOOT_SIDE_FLOWER)
                 .loop(shoot::update)
+                .transition(() -> canAdvanceAfterShot(shoot) && shouldAttemptVisionCleanup(),
+                        State.VISION_CLEANUP_FETCH, () -> {
+                            recordShotTimeout(shoot);
+                            TrackingControl tracker = TrackingControl.getInstance();
+                            tracker.setAllianceBounds(context.config.alliance);
+                            tracker.startFetching();
+                        })
+                .transition(() -> canAdvanceAfterShot(shoot) && !shouldAttemptVisionCleanup(),
+                        State.TO_PARK, () -> recordShotTimeout(shoot))
+
+                // --- VISION CLEANUP (Pedro 3 Pathing Generation) ---
+                .state(State.VISION_CLEANUP_FETCH)
+                .loop(() -> TrackingControl.getInstance().update())
+                .transition(() -> !TrackingControl.getInstance().isAutoFetching(),
+                        State.VISION_CLEANUP_ALIGN, () -> {
+                            TrackingControl.getInstance().resetFieldBounds();
+
+                            Pose alignPose;
+                            if (isClose) {
+                                alignPose = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER_TO_SHOOT, context.config.alliance);
+                            } else {
+                                alignPose = FieldPoses.forAlliance(FieldPoses.ThreeTip.FAR_SIDE_FLOWER_TO_SHOOT, context.config.alliance);
+                            }
+
+                            // Pedro 3 API: Intuitive Paths factory instead of PathBuilder, BezierLine, and Points
+                            visionAlignPath = Paths.line(follower.pose(), alignPose)
+                                    .linear(follower.pose(), alignPose);
+
+                            flowerRamp.scheduleRaise();
+                            context.runMechanism(robot -> robot.intake.stopCollecting());
+
+                            // Pedro 3: `follow()` replaces `followPath()`
+                            follower.follow(visionAlignPath);
+                        })
+                .state(State.VISION_CLEANUP_ALIGN)
+                .transition(this::canAdvanceAfterDrive, State.VISION_CLEANUP_SHOOT, shoot::start)
+                .state(State.VISION_CLEANUP_SHOOT)
+                .loop(shoot::update)
                 .transition(() -> canAdvanceAfterShot(shoot), State.TO_PARK, () -> recordShotTimeout(shoot))
 
                 // --- PARK & END ---
@@ -225,6 +274,25 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 .transition(() -> !flowerRamp.isRaisePending() && canAdvanceAfterDrive(), State.DONE)
                 .state(State.DONE)
                 .build();
+    }
+
+    private boolean shouldAttemptVisionCleanup() {
+        if (pathTest) return false;
+        double remainingAutoSeconds = 30.0 - autoTimer.seconds();
+        if (remainingAutoSeconds < MIN_TIME_FOR_VISION_CLEANUP_SECONDS) return false;
+
+        TrackingControl tracker = TrackingControl.getInstance();
+        tracker.setAllianceBounds(context.config.alliance);
+        validVisionTargetFound = false;
+
+        context.runMechanism(robot -> {
+            Pose target = robot.vision.getBestClusterPose(context.follower.pose(), 0.0);
+            if ((target.x() != 0.0 || target.y() != 0.0) && tracker.isPoseWithinBounds(target)) {
+                validVisionTargetFound = true;
+            }
+        });
+
+        return validVisionTargetFound;
     }
 
     private void startFlowerGrab(StallProtectedPathAction approach) {
@@ -312,6 +380,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
         shotFailed = false;
         result = Result.RUNNING;
 
+        autoTimer.reset();
         flowerRamp.raise();
         waitTimer.reset();
         machine.setState(State.WAIT_FOR_HIVE_PRELOAD);
@@ -343,6 +412,11 @@ public final class ThreeTipRoutine implements AutoRoutine {
     }
 
     @Override public void stop() {
+        if (TrackingControl.getInstance().isAutoFetching()) {
+            TrackingControl.getInstance().cancelFetching();
+        }
+        TrackingControl.getInstance().resetFieldBounds();
+
         machine.stop();
         preloadShot.stop();
         shoot.stop();

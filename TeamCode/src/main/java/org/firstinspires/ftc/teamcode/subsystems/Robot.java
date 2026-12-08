@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
+import com.pedropathing.ivy.Command;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -20,6 +21,7 @@ public class Robot {
     public Vision vision;
     private final List<Subsystem> subsystems;
     private final String[] updateTimeKeys; // Built once so the loop doesn't make new strings
+    public Command activeAutoCommand = null;
 
     //---------------- Constructors ----------------
     public Robot(HardwareMap hardwareMap, Telemetry telemetry) {

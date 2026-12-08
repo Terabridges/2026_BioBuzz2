@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.opmodes.autonomous;
 
 import com.pedropathing.follower.Follower;
+import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
@@ -15,6 +16,7 @@ import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
 import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
+import org.firstinspires.ftc.teamcode.utility.visionUtility.TrackingControl;
 import org.psilynx.psikit.core.Logger;
 
 import java.util.List;
@@ -75,6 +77,7 @@ public abstract class BaseAutoOpMode extends OpMode {
         routine = null;
         FollowerManager.clearHandoff();
         resetSelection();
+        Scheduler.reset();
         // One bulk read per hub per loop (BulkReadClock.update) instead of one hub command per sensor read
         hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
@@ -103,6 +106,8 @@ public abstract class BaseAutoOpMode extends OpMode {
                 robot.outtake.setZoneRequired(false); // The routine picks where to shoot; the zone is for TeleOp
                 robot.outtake.setAutonomousAiming(true); // No lead, tighter turret check (see Outtake)
                 robot.toInit();
+
+                TrackingControl.initialize(robot, followerManager, robot.vision);
             }
             follower.setPose(config.startPose);
             routine = createRoutine(new AutoContext(
@@ -126,6 +131,9 @@ public abstract class BaseAutoOpMode extends OpMode {
         lastLoopStartNs = now;
         BulkReadClock.update(hubs);
         try {
+
+            Scheduler.execute();
+
             if (!routineStopped) {
                 try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Follower")) {
                     followerManager.update();
@@ -206,6 +214,8 @@ public abstract class BaseAutoOpMode extends OpMode {
                 parkedLights = null;
             }
         }
+
+        Scheduler.reset();
     }
 
     private void stopRoutine() {
