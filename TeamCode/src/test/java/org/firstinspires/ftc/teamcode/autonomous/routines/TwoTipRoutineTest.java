@@ -63,15 +63,15 @@ public class TwoTipRoutineTest {
             updateWithButton(routine, false);
             updateWithButton(routine, true);
         }
-        assertEquals(5, follower.paths.size());
+        assertEquals(4, follower.paths.size());
         assertEquals(1, follower.turnCommands);
         assertEquals(AutoRoutine.Result.SUCCEEDED, routine.result());
 
-        assertFlowerPose(follower.paths.get(2).endPose(), 116.5, -159.3045);
-        assertFlowerPose(follower.paths.get(3).get(0), 116.5, 90);
-        assertFlowerPose(follower.paths.get(3).endPose(), 128.6157, 90);
-        assertFlowerPose(follower.paths.get(4).get(0), 128.6157, 90);
-        Pose park = follower.paths.get(4).endPose();
+        assertFlowerPose(follower.paths.get(1).endPose(), 116.5, -159.3045);
+        assertFlowerPose(follower.paths.get(2).get(0), 116.5, 90);
+        assertFlowerPose(follower.paths.get(2).endPose(), 128.6157, 90);
+        assertFlowerPose(follower.paths.get(3).get(0), 128.6157, 90);
+        Pose park = follower.paths.get(3).endPose();
         assertEquals(12.0, park.x(), 1e-6);
         assertEquals(106.75, park.y(), 1e-6);
         assertEquals(FieldPoses.RED_PARK.heading(), park.heading(), 1e-6);
@@ -104,7 +104,7 @@ public class TwoTipRoutineTest {
 
     @Test public void twoTipPlusCanFinishTheGrabAfterAnEarlyStopNearTheSideFlower() throws Exception {
         AutoRoutine routine = startPlusAtSideFlowerTransit(true);
-        Pose lineup = follower.paths.get(4).endPose();
+        Pose lineup = follower.paths.get(3).endPose();
         Pose flower = FieldPoses.ThreeTip.SIDE_FLOWER;
         assertEquals(flower.y(), lineup.y(), 1e-6);
 
@@ -112,29 +112,29 @@ public class TwoTipRoutineTest {
         updateWithButton(routine, false);
         updateWithButton(routine, true);
         updateWithButton(routine, false);
-        assertEquals(6, follower.paths.size());
+        assertEquals(5, follower.paths.size());
 
         // A Flower mechanism can stop the robot before its nominal path endpoint.
         Pose contact = new Pose(flower.x() + 5, flower.y(), flower.heading());
         follower.pose = contact;
         follower.busy = false;
         updateWithButton(routine, false);
-        assertEquals(6, follower.paths.size());
+        assertEquals(5, follower.paths.size());
         assertTrue(routine.state().contains("Press A to advance"));
 
         updateWithButton(routine, true);
         routine.update();
-        assertEquals(7, follower.paths.size());
-        Path checkPath = follower.paths.get(6);
+        assertEquals(6, follower.paths.size());
+        Path checkPath = follower.paths.get(5);
         assertEquals(0, contact.distance(checkPath.get(0)), 1e-6);
-        assertEquals(contact.x() + 10, checkPath.endPose().x(), 1e-6);
+        assertEquals(contact.x() + 14, checkPath.endPose().x(), 1e-6);
         assertEquals(contact.y() - 3, checkPath.endPose().y(), 1e-6);
 
         follower.busy = false;
         updateWithButton(routine, false);
         updateWithButton(routine, true);
-        assertEquals(8, follower.paths.size());
-        Path returnPath = follower.paths.get(7);
+        assertEquals(7, follower.paths.size());
+        Path returnPath = follower.paths.get(6);
         assertEquals(0, checkPath.endPose().distance(returnPath.get(0)), 1e-6);
         assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(returnPath.endPose()), 1e-6);
     }
@@ -145,8 +145,8 @@ public class TwoTipRoutineTest {
         follower.busy = false;
         updateWithButton(routine, false);
         updateWithButton(routine, false);
-        assertEquals(6, follower.paths.size());
-        assertEquals(FieldPoses.RED_PARK.x(), follower.paths.get(5).endPose().x(), 1e-6);
+        assertEquals(5, follower.paths.size());
+        assertEquals(FieldPoses.RED_PARK.x(), follower.paths.get(4).endPose().x(), 1e-6);
         assertTrue(routine.state().contains("Side Flower lineup out of reach"));
     }
 
@@ -270,7 +270,7 @@ public class TwoTipRoutineTest {
         assertEquals(4, follower.paths.size());
         Path checkPath = follower.paths.get(3);
         assertEquals(0, backup.distance(checkPath.get(0)), 1e-6);
-        assertEquals(intakeStop.x() + 10, checkPath.endPose().x(), 1e-6);
+        assertEquals(intakeStop.x() + 14, checkPath.endPose().x(), 1e-6);
         assertEquals(intakeStop.y() - 3, checkPath.endPose().y(), 1e-6);
 
         ElapsedTime hiveTimer = mock(ElapsedTime.class);
@@ -370,7 +370,7 @@ public class TwoTipRoutineTest {
         int oppositeTag = red ? 8 : 16;
         int startTag = red ? 9 : 1;
         when(robot.vision.hasHuskyLensTag(startTag)).thenReturn(true);
-        when(robot.vision.hasHuskyLensTag(oppositeTag)).thenReturn(tagSeen);
+        when(robot.vision.hasHuskyLensTag(oppositeTag)).thenReturn(true);
         StallProtectedPathAction approach = mock(StallProtectedPathAction.class);
         when(approach.result()).thenReturn(Action.Result.SUCCEEDED);
         Field approachField = TwoTipRoutine.class.getDeclaredField("gardenApproach");
@@ -392,15 +392,15 @@ public class TwoTipRoutineTest {
         follower.busy = false;
         routine.update();
         verify(robot.outtake).setTargetCell(startCell.opposite());
-        Pose checkFromRed = FieldPoses.forAlliance(follower.paths.get(0).endPose(), config.alliance);
-        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.x() + 10, checkFromRed.x(), 1e-6);
-        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.y() - 3, checkFromRed.y(), 1e-6);
+        Pose farShot = FieldPoses.forAlliance(FieldPoses.TwoTip.REAR_FLOWER_LINEUP, config.alliance);
+        assertEquals(0, farShot.distance(follower.paths.get(0).endPose()), 1e-6);
 
         ElapsedTime timer = mock(ElapsedTime.class);
         replaceHiveWaitTimer(routine, timer);
         routine.update();
         verify(timer, never()).reset();
-        when(robot.vision.hasHuskyLensTag(oppositeTag)).thenReturn(false);
+        verify(robot.vision, never()).hasHuskyLensTag(oppositeTag);
+        when(robot.vision.hasHuskyLensTag(oppositeTag)).thenReturn(tagSeen);
         follower.busy = false;
         routine.update();
         if (!tagSeen) {
@@ -412,21 +412,24 @@ public class TwoTipRoutineTest {
         }
         verify(timer).reset();
         verify(robot.vision, never()).hasHuskyLensTag(startTag);
+        assertEquals(Action.Result.READY, liveShot.result());
+        routine.update();
 
-        Pose farShot = FieldPoses.forAlliance(FieldPoses.TwoTip.REAR_FLOWER_LINEUP, config.alliance);
-        Pose shotPose = follower.paths.get(1).endPose();
         if (tagSeen) {
-            assertEquals(0, farShot.distance(shotPose), 1e-6);
+            assertEquals(1, follower.paths.size());
+            assertEquals(0, farShot.distance(follower.pose), 1e-6);
             verify(robot.outtake, never()).setTargetCell(startCell);
         } else {
+            Pose shotPose = follower.paths.get(1).endPose();
+            assertEquals(0, farShot.distance(follower.paths.get(1).get(0)), 1e-6);
             assertEquals(config.startPose.x(), shotPose.x(), 1e-6);
             double wallDistance = red ? shotPose.y() : FieldLandmarks.FIELD_SIZE_INCHES - shotPose.y();
             assertEquals(3, wallDistance - RobotGeometry.robotHalfLength, 1e-6);
             verify(robot.outtake).setTargetCell(startCell);
+            assertEquals(Action.Result.READY, liveShot.result());
+            follower.busy = false;
+            routine.update();
         }
-        assertEquals(Action.Result.READY, liveShot.result());
-        follower.busy = false;
-        routine.update();
         assertEquals(Action.Result.RUNNING, liveShot.result());
         shotField.set(routine, gardenShot);
         routine.update();
@@ -560,7 +563,7 @@ public class TwoTipRoutineTest {
             updateWithButton(routine, !aDown.get());
         }
         assertEquals("Press A for Side Flower", routine.state());
-        assertEquals(4, follower.paths.size());
+        assertEquals(3, follower.paths.size());
 
         if (rearShotTimedOut) {
             Action flowerShot = mock(Action.class);
@@ -572,7 +575,7 @@ public class TwoTipRoutineTest {
         updateWithButton(routine, false);
         updateWithButton(routine, true);
         updateWithButton(routine, false);
-        assertEquals(5, follower.paths.size());
+        assertEquals(4, follower.paths.size());
         return routine;
     }
 
