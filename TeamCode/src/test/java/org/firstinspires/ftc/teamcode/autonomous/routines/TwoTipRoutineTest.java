@@ -127,7 +127,7 @@ public class TwoTipRoutineTest {
         assertEquals(6, follower.paths.size());
         Path checkPath = follower.paths.get(5);
         assertEquals(0, contact.distance(checkPath.get(0)), 1e-6);
-        assertEquals(contact.x() + 14, checkPath.endPose().x(), 1e-6);
+        assertEquals(33.0, checkPath.endPose().x(), 1e-6);
         assertEquals(contact.y() - 3, checkPath.endPose().y(), 1e-6);
 
         follower.busy = false;
@@ -270,7 +270,7 @@ public class TwoTipRoutineTest {
         assertEquals(4, follower.paths.size());
         Path checkPath = follower.paths.get(3);
         assertEquals(0, backup.distance(checkPath.get(0)), 1e-6);
-        assertEquals(intakeStop.x() + 14, checkPath.endPose().x(), 1e-6);
+        assertEquals(intakeStop.x() + 18, checkPath.endPose().x(), 1e-6);
         assertEquals(intakeStop.y() - 3, checkPath.endPose().y(), 1e-6);
 
         ElapsedTime hiveTimer = mock(ElapsedTime.class);

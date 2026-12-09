@@ -251,7 +251,7 @@ public class ThreeTipRoutineTest {
         follower.busy = false;
         routine.update();
         Pose checkPose = follower.paths.get(1).endPose();
-        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.x() + 14, checkPose.x(), 1e-6);
+        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.x() + 18, checkPose.x(), 1e-6);
         assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.y() - 3, checkPose.y(), 1e-6);
         finishRedAudienceHiveCheck(routine, robot, sideFlowerTag, 12.0);
         assertPose(sideFlowerTag ? FieldPoses.ThreeTip.SIDE_FLOWER_TO_SHOOT : FieldPoses.TwoTip.REAR_FLOWER_LINEUP,

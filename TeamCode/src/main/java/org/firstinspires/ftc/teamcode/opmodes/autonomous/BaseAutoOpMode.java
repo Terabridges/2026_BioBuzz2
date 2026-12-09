@@ -10,6 +10,8 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
+import org.firstinspires.ftc.teamcode.autonomous.routines.DoNothingRoutine;
+import org.firstinspires.ftc.teamcode.autonomous.routines.FinishWithParkRoutine;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
@@ -30,6 +32,7 @@ import java.util.List;
  * PATH_TEST initializes only the follower, excluding unrelated mechanism hardware.
  */
 public abstract class BaseAutoOpMode extends OpMode {
+    private static final double PARK_DEADLINE_SECONDS = 27.5;
     private static final boolean FLASH_LIGHTS_AFTER_PARK = true;
     private static final long PARK_LIGHT_COLOR_NANOS = 500_000_000L;
 
@@ -41,6 +44,8 @@ public abstract class BaseAutoOpMode extends OpMode {
     private AutoRoutine routine;
     private boolean stopped;
     private boolean routineStopped;
+    private boolean robotStopped;
+    private boolean deadlineParking;
     private boolean started;
     private boolean failed;
     private final ElapsedTime autoTimer = new ElapsedTime();
@@ -56,6 +61,7 @@ public abstract class BaseAutoOpMode extends OpMode {
 
     /** Path-only diagnostics override this to avoid initializing unrelated hardware. */
     protected boolean usesRobot() { return executionMode() != AutoContext.Mode.PATH_TEST; }
+    protected boolean usesParkDeadline() { return false; }
     protected Robot createRobot() { return new Robot(hardwareMap, telemetry); }
     protected Follower createFollower() { return Constants.create(hardwareMap); }
     protected void resetSelection() {}
@@ -68,6 +74,8 @@ public abstract class BaseAutoOpMode extends OpMode {
         if (follower != null) stop();
         stopped = false;
         routineStopped = false;
+        robotStopped = false;
+        deadlineParking = false;
         started = false;
         failed = false;
         robot = null;
@@ -96,6 +104,7 @@ public abstract class BaseAutoOpMode extends OpMode {
     }
 
     @Override public final void start() {
+        autoTimer.reset();
         // Selection is frozen from here onward; nothing moves in init_loop.
         try {
             if (executionMode() != AutoContext.Mode.PATH_TEST && usesRobot()) {
@@ -108,7 +117,6 @@ public abstract class BaseAutoOpMode extends OpMode {
             follower.setPose(config.startPose);
             routine = createRoutine(new AutoContext(
                     config, follower, robot, executionMode(), this::pathTestAdvanceDown));
-            autoTimer.reset();
             lastLoopStartNs = 0;
             routine.start();
             started = true;
@@ -128,6 +136,10 @@ public abstract class BaseAutoOpMode extends OpMode {
         BulkReadClock.update(hubs);
         try {
             if (!routineStopped) {
+                if (usesParkDeadline() && !deadlineParking && routine != null && !routine.isFinished()
+                        && !routine.isParking() && autoTimer.seconds() >= PARK_DEADLINE_SECONDS) {
+                    startDeadlinePark();
+                }
                 try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Follower")) {
                     followerManager.update();
                 }
@@ -142,7 +154,7 @@ public abstract class BaseAutoOpMode extends OpMode {
                         parkedLights = robot == null ? Lights.ifConfigured(hardwareMap) : robot.outtake.lights;
                         parkLightStartNs = now;
                     }
-                } else if (robot != null) {
+                } else if (robot != null && !robotStopped) {
                     try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/RobotUpdate")) {
                         robot.update();
                     }
@@ -161,6 +173,16 @@ public abstract class BaseAutoOpMode extends OpMode {
         }
     }
 
+    private void startDeadlinePark() {
+        routine.stop();
+        stopRobot();
+        follower.stop();
+        deadlineParking = true;
+        routine = new FinishWithParkRoutine(
+                new AutoContext(config, follower, null, AutoContext.Mode.COMPETITION), new DoNothingRoutine());
+        routine.start();
+    }
+
     /**
      * Pose, velocity, turret and aim for the rlog, with the same keys as MainTeleOp, so the same scripts work
      * on both. Only autos with @PsiKitAutoLog write an rlog; without it Logger isn't running and this skips.
@@ -170,6 +192,7 @@ public abstract class BaseAutoOpMode extends OpMode {
         if (!Logger.isRunning()) return;
         Logger.recordOutput("Auto/Routine", config.selectionLabel());
         Logger.recordOutput("Auto/TimeS", autoTimer.seconds());
+        Logger.recordOutput("Auto/DeadlineParking", deadlineParking);
         Pose pose = follower.pose();
         Logger.recordOutput("Robot/X", pose.x());
         Logger.recordOutput("Robot/Y", pose.y());
@@ -216,7 +239,7 @@ public abstract class BaseAutoOpMode extends OpMode {
             if (routine != null) routine.stop();
         } finally {
             try {
-                if (robot != null) robot.stop();
+                stopRobot();
             } finally {
                 if (followerManager != null) followerManager.stop();
             }
@@ -224,6 +247,12 @@ public abstract class BaseAutoOpMode extends OpMode {
         if (started && !failed && config.allowPoseHandoff && executionMode() == AutoContext.Mode.COMPETITION) {
             followerManager.handoffToTeleOp(config.alliance);
         }
+    }
+
+    private void stopRobot() {
+        if (robot == null || robotStopped) return;
+        robotStopped = true;
+        robot.stop();
     }
 
     private void showTelemetry() {
@@ -234,7 +263,7 @@ public abstract class BaseAutoOpMode extends OpMode {
         }
         telemetry.addData("SELECTED AUTO", config.selectionLabel());
         telemetry.addData("Mode", executionMode());
-        telemetry.addData("State", routine.state());
+        telemetry.addData("State", deadlineParking ? "Deadline park | " + routine.state() : routine.state());
         telemetry.addData("Result", routine.result());
         if (robot != null) {
             telemetry.addData("Intake", "%s (%d balls)",
