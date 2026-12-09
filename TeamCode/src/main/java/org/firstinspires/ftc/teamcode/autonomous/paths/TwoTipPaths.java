@@ -8,12 +8,16 @@ import com.pedropathing.paths.interpolator.Interpolator;
 import java.util.function.UnaryOperator;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses.TwoTip;
+import org.firstinspires.ftc.teamcode.config.RobotGeometry;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /** Driving legs for both Two Tip routes, defined from Red reference poses. */
 public final class TwoTipPaths {
     private static final double FLOWER_APPROACH_MAX_SPEED = 0.3;
     private static final double FLOWER_BACKUP_INCHES = 2.0;
+    private static final double HIVE_CHECK_BACKUP_INCHES = 8.0;
+    private static final double HIVE_CHECK_END_WALL_SHIFT_INCHES = 3.0;
+    private static final double START_SIDE_SHOT_WALL_GAP_INCHES = 3.0;
 
     // --- Close Paths ---
     public final Path startToGarden;
@@ -74,10 +78,28 @@ public final class TwoTipPaths {
                 .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
     }
 
-    public static Path sideFlowerToFarShot(Pose start, Alliance alliance) {
+    public static Pose sideFlowerHiveCheckPose(Pose intakeStop, Alliance alliance) {
+        double direction = alliance == Alliance.RED ? 1.0 : -1.0;
+        return new Pose(intakeStop.x() + direction * HIVE_CHECK_BACKUP_INCHES,
+                intakeStop.y() - direction * HIVE_CHECK_END_WALL_SHIFT_INCHES, intakeStop.heading());
+    }
+
+    public static Path sideFlowerToHiveCheck(Pose start, Pose end) {
+        return Paths.line(start, end).constant(end);
+    }
+
+    public static Path hiveCheckToFarShot(Pose start, Alliance alliance) {
         Pose end = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance);
+        // Keep the curve in the same side-wall corridor as the original Flower return.
         return Paths.curve(start, sideFlowerLineup(alliance),
                         FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance), end)
                 .linear(start, end);
+    }
+
+    public static Path hiveCheckToStartSideShot(Pose start, Pose autoStart, Alliance alliance) {
+        double wallDistance = RobotGeometry.robotHalfLength + START_SIDE_SHOT_WALL_GAP_INCHES;
+        double y = alliance == Alliance.RED ? wallDistance : FieldLandmarks.FIELD_SIZE_INCHES - wallDistance;
+        Pose end = new Pose(autoStart.x(), y, autoStart.heading());
+        return Paths.line(start, end).linear(start, end);
     }
 }

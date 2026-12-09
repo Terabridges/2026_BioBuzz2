@@ -11,6 +11,7 @@ import com.sfdev.assembly.state.StateMachineBuilder;
 import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.actions.CollectAction;
 import org.firstinspires.ftc.teamcode.actions.ShootAction;
+import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
@@ -18,7 +19,9 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.autonomous.paths.ParkPaths;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
 import org.firstinspires.ftc.teamcode.autonomous.paths.ThreeTipPaths;
+import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
+import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 
 /** Unified Three Tip route handling both Close (Audience, 4 paths) and Far (Rear, 5 paths) start sides. */
 public final class ThreeTipRoutine implements AutoRoutine {
@@ -29,6 +32,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private static final double SHIMMY_STEP_SECONDS = 0.25;
     private static final double GARDEN_SHIMMY_INCHES = 2.0;
     private static final double FLOWER_SHIMMY_INCHES = 1.0;
+    private static final double SIDE_FLOWER_HIVE_WAIT_SECONDS = 12.0;
+    private static final double GARDEN_HIVE_WAIT_SECONDS = 2.5;
 
 
     private enum State {
@@ -47,8 +52,12 @@ public final class ThreeTipRoutine implements AutoRoutine {
         // Shared Side Flower leg (Garden -> Side Flower -> Shoot -> Park)
         TURN_TO_SIDE_FLOWER("Turn toward Side Flower"),
         TO_SIDE_FLOWER("Drive to Side Flower"),
+        CHECK_HIVE_AFTER_SIDE_FLOWER("Check starting-side Hive after Side Flower"),
         DRIVE_SIDE_FLOWER_TO_SHOOT("Drive Side Flower to Shoot"),
         SHOOT_SIDE_FLOWER("Shoot Side Flower"),
+        CHECK_HIVE_AFTER_GARDEN("Check starting-side Hive after Garden"),
+        DRIVE_GARDEN_TO_SHOOT("Drive Garden collection to Shoot"),
+        SHOOT_GARDEN_FINAL("Shoot Garden before Park"),
 
         TO_PARK("Drive to Park"),
         DONE("");
@@ -62,11 +71,12 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private final boolean pathTest;
     private final boolean waitForHive;
     private final boolean isClose;
+    private final boolean sideFlowerFirst;
 
     private final TurretAim.Cell preloadCell;
 
     private final StallProtectedPathAction farRearFlowerApproach;
-    private final StallProtectedPathAction gardenApproach;
+    private StallProtectedPathAction gardenApproach;
     private final StallProtectedPathAction sideFlowerApproach;
     private final Path sideFlowerToShootPath;
 
@@ -86,6 +96,9 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private boolean advancePressed;
     private boolean waitingForAdvance;
     private boolean shotFailed;
+    private Pose redAudienceHiveCheckPose;
+    private boolean startingCellTagSeen;
+    private boolean hiveCheckDriveFinished;
     private Result result = Result.READY;
 
     private boolean isHiveTipped = false;
@@ -96,6 +109,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
         this.waitForHive = context.config.hasHiveWait();
         this.pathTest = context.mode == AutoContext.Mode.PATH_TEST;
         this.isClose = context.config.redRouteSide() == StartSide.AUDIENCE;
+        this.sideFlowerFirst = isClose && context.config.alliance == Alliance.RED;
 
         preloadCell = context.config.startSide == StartSide.AUDIENCE ? TurretAim.Cell.CLOSE : TurretAim.Cell.FAR;
 
@@ -103,8 +117,10 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
         if (isClose) {
             farRearFlowerApproach = null;
-            gardenApproach = new StallProtectedPathAction(context.follower, paths.closeStartToGarden);
-            sideFlowerApproach = new StallProtectedPathAction(context.follower, paths.closeGardenToSideFlower);
+            gardenApproach = sideFlowerFirst ? null
+                    : new StallProtectedPathAction(context.follower, paths.closeStartToGarden);
+            sideFlowerApproach = new StallProtectedPathAction(context.follower, sideFlowerFirst
+                    ? ThreeTipPaths.redAudienceStartToSideFlower(context.config.startPose) : paths.closeGardenToSideFlower);
             sideFlowerToShootPath = paths.closeSideFlowerToShoot;
         } else {
             farRearFlowerApproach = new StallProtectedPathAction(context.follower, paths.farStartToRearFlower);
@@ -138,10 +154,12 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 .state(State.SHOOT_PRELOAD)
                 .loop(preloadShot::update)
                 .transition(() -> canAdvanceAfterShot(preloadShot),
-                        isClose ? State.TO_GARDEN : State.TO_FAR_REAR_FLOWER,
+                        sideFlowerFirst ? State.TO_SIDE_FLOWER : isClose ? State.TO_GARDEN : State.TO_FAR_REAR_FLOWER,
                         () -> {
                             recordShotTimeout(preloadShot);
-                            if (isClose) {
+                            if (sideFlowerFirst) {
+                                startFlowerGrab(sideFlowerApproach);
+                            } else if (isClose) {
                                 context.runMechanism(robot -> robot.intake.collect());
                                 gardenApproach.start();
                             } else {
@@ -171,14 +189,19 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
                 // --- SHARED LEG 1: GARDEN (COMBINED WAIT) ---
                 .state(State.TO_GARDEN)
-                .loop(gardenApproach::update)
+                .loop(() -> gardenApproach.update())
                 .transition(() -> canLeaveIntakePath(
                                 gardenApproach.result() == Action.Result.SUCCEEDED
                                         || gardenApproach.result() == Action.Result.TIMED_OUT,
                                 gardenCollect, GARDEN_WAIT_SECONDS, GARDEN_SHIMMY_INCHES),
-                        State.WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN, () -> {
-                            allianceTimer.reset();
-                            waitTimer.reset();
+                        sideFlowerFirst ? State.CHECK_HIVE_AFTER_GARDEN : State.WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN, () -> {
+                            if (sideFlowerFirst) {
+                                startRedAudienceHiveCheck(ThreeTipPaths.redAudienceGardenToHiveCheck(
+                                        follower.pose(), redAudienceHiveCheckPose));
+                            } else {
+                                allianceTimer.reset();
+                                waitTimer.reset();
+                            }
                         })
                 .state(State.WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN)
                 // If Far (!isClose) bypass instantly. Otherwise require Alliance + Hive timers.
@@ -202,12 +225,28 @@ public final class ThreeTipRoutine implements AutoRoutine {
                                 sideFlowerApproach.result() == Action.Result.SUCCEEDED
                                         || sideFlowerApproach.result() == Action.Result.TIMED_OUT,
                                 flowerCollect, FLOWER_WAIT_SECONDS, FLOWER_SHIMMY_INCHES),
-                        State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> {
+                        sideFlowerFirst ? State.CHECK_HIVE_AFTER_SIDE_FLOWER : State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> {
                             if (flowerCollect.result() == Action.Result.TIMED_OUT) {
                                 context.runMechanism(robot -> robot.intake.collect());
                             }
                             flowerRamp.scheduleRaise();
-                            follower.follow(sideFlowerToShootPath);
+                            if (sideFlowerFirst) {
+                                redAudienceHiveCheckPose = TwoTipPaths.sideFlowerHiveCheckPose(
+                                        follower.pose(), Alliance.RED);
+                                startRedAudienceHiveCheck(TwoTipPaths.sideFlowerToHiveCheck(
+                                        follower.pose(), redAudienceHiveCheckPose));
+                            } else {
+                                follower.follow(sideFlowerToShootPath);
+                            }
+                        })
+                .state(State.CHECK_HIVE_AFTER_SIDE_FLOWER)
+                .transition(() -> canLeaveRedAudienceHiveCheck(SIDE_FLOWER_HIVE_WAIT_SECONDS),
+                        State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> {
+                            if (startingCellTagSeen) {
+                                follower.follow(ThreeTipPaths.redAudienceHiveCheckToSideFlowerShot(follower.pose()));
+                            } else {
+                                driveToOppositeCellShot();
+                            }
                         })
                 .state(State.DRIVE_SIDE_FLOWER_TO_SHOOT)
                 .transition(this::canAdvanceAfterDrive, State.SHOOT_SIDE_FLOWER, () -> {
@@ -215,6 +254,30 @@ public final class ThreeTipRoutine implements AutoRoutine {
                     shoot.start();
                 })
                 .state(State.SHOOT_SIDE_FLOWER)
+                .loop(shoot::update)
+                .transition(() -> canAdvanceAfterShot(shoot), sideFlowerFirst ? State.TO_GARDEN : State.TO_PARK, () -> {
+                    recordShotTimeout(shoot);
+                    if (sideFlowerFirst) {
+                        context.runMechanism(robot -> robot.intake.collect());
+                        gardenApproach = new StallProtectedPathAction(follower,
+                                ThreeTipPaths.redAudienceShotToGarden(follower.pose(), !startingCellTagSeen));
+                        gardenApproach.start();
+                    }
+                })
+
+                .state(State.CHECK_HIVE_AFTER_GARDEN)
+                .transition(() -> canLeaveRedAudienceHiveCheck(GARDEN_HIVE_WAIT_SECONDS),
+                        State.DRIVE_GARDEN_TO_SHOOT, () -> {
+                            if (startingCellTagSeen) {
+                                follower.follow(TwoTipPaths.hiveCheckToStartSideShot(
+                                        follower.pose(), context.config.startPose, Alliance.RED));
+                            } else {
+                                driveToOppositeCellShot();
+                            }
+                        })
+                .state(State.DRIVE_GARDEN_TO_SHOOT)
+                .transition(this::canAdvanceAfterDrive, State.SHOOT_GARDEN_FINAL, () -> shoot.start())
+                .state(State.SHOOT_GARDEN_FINAL)
                 .loop(shoot::update)
                 .transition(() -> canAdvanceAfterShot(shoot), State.TO_PARK, () -> recordShotTimeout(shoot))
 
@@ -231,6 +294,33 @@ public final class ThreeTipRoutine implements AutoRoutine {
         flowerRamp.lower();
         context.runMechanism(robot -> robot.intake.collect());
         approach.start();
+    }
+
+    private void startRedAudienceHiveCheck(Path path) {
+        startingCellTagSeen = false;
+        hiveCheckDriveFinished = false;
+        context.runMechanism(robot -> robot.outtake.setTargetCell(preloadCell));
+        context.follower.follow(path);
+    }
+
+    private boolean canLeaveRedAudienceHiveCheck(double timeoutSeconds) {
+        // Path Test steps through the timeout routes with A without initializing the camera.
+        if (pathTest) return canAdvanceAfterDrive();
+        if (!startingCellTagSeen) {
+            startingCellTagSeen = context.testMechanism(robot -> HuskyLensHiveTags.seesCell(
+                    robot.vision, context.config.alliance, context.config.startSide));
+        }
+        if (context.follower.isBusy()) return false;
+        if (!hiveCheckDriveFinished) {
+            hiveCheckDriveFinished = true;
+            waitTimer.reset();
+        }
+        return startingCellTagSeen || waitTimer.seconds() >= timeoutSeconds;
+    }
+
+    private void driveToOppositeCellShot() {
+        context.runMechanism(robot -> robot.outtake.setTargetCell(preloadCell.opposite()));
+        context.follower.follow(TwoTipPaths.hiveCheckToFarShot(context.follower.pose(), Alliance.RED));
     }
 
     private boolean hiveConditionMet() {
@@ -392,6 +482,12 @@ public final class ThreeTipRoutine implements AutoRoutine {
         }
 
         if (waitingForAdvance) return "Press A to advance | Finished " + current.label;
+        if (hiveCheckDriveFinished && (current == State.CHECK_HIVE_AFTER_SIDE_FLOWER
+                || current == State.CHECK_HIVE_AFTER_GARDEN)) {
+            double timeout = current == State.CHECK_HIVE_AFTER_SIDE_FLOWER
+                    ? SIDE_FLOWER_HIVE_WAIT_SECONDS : GARDEN_HIVE_WAIT_SECONDS;
+            return String.format("%s (%.1f / %.1fs)", current.label, waitTimer.seconds(), timeout);
+        }
         return "Running " + current.label;
     }
 }

@@ -63,8 +63,9 @@ public final class AutoCatalog {
                     true, TwoTipRoutine::new));
             entries.add(new Entry(new AutoConfig("Two Tip Plus", alliance, fieldSide, start),
                     true, context -> new TwoTipRoutine(context, true)));
-            entries.add(new Entry(new AutoConfig("Three Tip", alliance, fieldSide, start)
-                    .withPartnerWaitSeconds(4), true, ThreeTipRoutine::new));
+            AutoConfig threeTip = new AutoConfig("Three Tip", alliance, fieldSide, start);
+            if (alliance == Alliance.BLUE) threeTip = threeTip.withPartnerWaitSeconds(4);
+            entries.add(new Entry(threeTip, true, ThreeTipRoutine::new));
         } else {
             entries.add(new Entry(new AutoConfig("Two Tip (Delayed Start)", alliance, fieldSide, start)
                     .withMaxHiveWaitSeconds(DEFAULT_HIVE_WAIT_SECONDS), true, TwoTipRoutine::new));

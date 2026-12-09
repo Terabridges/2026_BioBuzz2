@@ -59,6 +59,30 @@ public class TurretAimTest {
         assertRotatedAim(FieldPoses.RED_AUDIENCE_START, FieldPoses.BLUE_REAR_START, TurretAim.Cell.FAR);
     }
 
+    @Test public void cameraTrackingKeepsTheSelectedCellAcrossTheFieldCenter() {
+        TurretAim.targetShiftEnabled = true;
+        TurretAim aim = new TurretAim(Alliance.BLUE);
+        double farCellX = FieldLandmarks.FIELD_SIZE_INCHES - TurretAim.redFarCellX;
+        Pose audience = new Pose(110, 25, Math.PI / 2);
+        Pose rear = new Pose(105, 115, 3 * Math.PI / 2);
+
+        aim.updateForFixedCell(audience, TurretAim.Cell.FAR);
+        double audienceAngle = aim.getTurretAngle();
+        assertEquals(TurretAim.Cell.FAR, aim.getCell());
+        assertEquals(farCellX, aim.getAimX(), 1e-9);
+        assertEquals(TurretAim.redFarCellY, aim.getAimY(), 1e-9);
+
+        aim.updateForFixedCell(rear, TurretAim.Cell.FAR);
+        assertEquals(TurretAim.Cell.FAR, aim.getCell());
+        assertEquals(farCellX, aim.getAimX(), 1e-9);
+        assertEquals(TurretAim.redFarCellY, aim.getAimY(), 1e-9);
+        assertNotEquals(audienceAngle, aim.getTurretAngle(), 1e-9);
+
+        aim.updateForFixedCell(rear, TurretAim.Cell.CLOSE);
+        assertEquals(TurretAim.Cell.CLOSE, aim.getCell());
+        assertEquals(TurretAim.redCloseCellY, aim.getAimY(), 1e-9);
+    }
+
     private static void assertRotatedAim(Pose redStart, Pose blueStart, TurretAim.Cell blueCell) {
         TurretAim red = new TurretAim(Alliance.RED);
         red.update(redStart);

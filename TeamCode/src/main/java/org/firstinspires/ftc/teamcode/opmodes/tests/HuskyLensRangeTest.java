@@ -23,7 +23,10 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.control.drive.DriveControl;
 import org.firstinspires.ftc.teamcode.subsystems.drive.DriveManager;
+import org.firstinspires.ftc.teamcode.subsystems.outtake.Turret;
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
+import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
+import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 
 /** Drives with Pedro localization and records stationary samples of learned BIOBUZZ Hive tags. */
 @TeleOp(name = "HuskyLens Range Test", group = "Tests")
@@ -33,6 +36,7 @@ public final class HuskyLensRangeTest extends OpMode {
     private static final long TELEMETRY_INTERVAL_NS = 200_000_000L;
     private static final double MAX_SAMPLE_DRIFT_IN = 0.5;
     private static final double MAX_SAMPLE_TURN_RAD = Math.toRadians(3);
+    private static final double TURRET_LOCK_TOLERANCE_DEG = 3.0;
     private static final String CSV_HEADER = "point,x_in,y_in,heading_deg,hive_frame_distance_in,"
             + "target_alliance,target_side,reads,matching_reads,match_percent,max_match_width_px,learned_ids\n";
 
@@ -42,8 +46,11 @@ public final class HuskyLensRangeTest extends OpMode {
     private StartSide startSide = StartSide.AUDIENCE;
     private Alliance targetAlliance;
     private StartSide targetSide;
+    private final TurretAim turretAim = new TurretAim(Alliance.RED);
     private DriveManager drive;
     private DriveControl driveControl;
+    private Turret turret;
+    private boolean turretLocked;
     private HuskyLens camera;
     private boolean cameraReady;
     private String cameraStatus;
@@ -95,6 +102,8 @@ public final class HuskyLensRangeTest extends OpMode {
         drive.start();
         drive.follower().setPose(startPose());
         driveControl = new DriveControl(drive.drive(), gamepad1, true, false);
+        turret = new Turret(hardwareMap);
+        turret.init();
         targetAlliance = startAlliance;
         targetSide = startSide;
         captureButton.wasPressed = gamepad1.a;
@@ -106,10 +115,14 @@ public final class HuskyLensRangeTest extends OpMode {
         drive.update();
         Pose pose = drive.follower().pose();
         if (capture == null) updateTarget();
+        trackTarget(pose);
         captureButton.update(gamepad1.a);
         if (capture != null && capture.movedFrom(pose)) {
             capture = null;
             captureStatus = "Robot moved. Hold still and press A again.";
+        } else if (capture != null && !turretLocked) {
+            capture = null;
+            captureStatus = "Turret moved off target. Wait for lock and press A again.";
         }
 
         long now = System.nanoTime();
@@ -137,8 +150,12 @@ public final class HuskyLensRangeTest extends OpMode {
     }
 
     @Override public void stop() {
-        if (drive != null) drive.stop();
-        if (savedRows < rows.size()) savePoints();
+        try {
+            if (drive != null) drive.stop();
+        } finally {
+            if (turret != null) turret.stop();
+            if (savedRows < rows.size()) savePoints();
+        }
     }
 
     private Pose startPose() {
@@ -152,8 +169,21 @@ public final class HuskyLensRangeTest extends OpMode {
         if (gamepad2.dpad_up) targetSide = StartSide.REAR;
     }
 
+    private void trackTarget(Pose pose) {
+        turretAim.setAlliance(targetAlliance);
+        TurretAim.Cell cell = targetSide == StartSide.REAR ? TurretAim.Cell.FAR : TurretAim.Cell.CLOSE;
+        turretAim.updateForFixedCell(pose, cell);
+        turret.aimAt(turretAim.getTurretAngle());
+        turret.update();
+        turretLocked = turret.isTurretNearTarget(TURRET_LOCK_TOLERANCE_DEG);
+    }
+
     private void startCapture() {
         if (!cameraReady || capture != null) return;
+        if (!turretLocked) {
+            captureStatus = "Wait for the turret to lock, then press A again.";
+            return;
+        }
         long now = System.nanoTime();
         capture = new PointCapture(drive.follower().pose(), targetAlliance, targetSide, now);
         nextReadNs = now;
@@ -199,8 +229,11 @@ public final class HuskyLensRangeTest extends OpMode {
         addPoseTelemetry(pose);
         telemetry.addData("Hive frame center (in)", "%.1f away", pose.distance(FieldLandmarks.HIVE_FRAME_CENTER));
         telemetry.addData("HuskyLens", cameraStatus);
-        int first = firstLearnedId(targetAlliance, targetSide);
-        telemetry.addData("Target Cell", "%s / %s, learned IDs %d–%d", targetAlliance, targetSide, first, first + 3);
+        int first = HuskyLensHiveTags.firstLearnedId(targetAlliance, targetSide);
+        telemetry.addData("Target Cell", "%s / %s, learned IDs %d–%d", targetAlliance, targetSide,
+                first, first + HuskyLensHiveTags.TAGS_PER_CELL - 1);
+        telemetry.addData("Turret", "%s, aim %.1f°", turretLocked ? "Locked" : "Aligning",
+                Math.toDegrees(turretAim.getTurretAngle()));
         StringJoiner tagText = new StringJoiner(" | ");
         for (HuskyLens.Block block : latest) {
             if (block != null) tagText.add(block.id + " (" + block.width + "x" + block.height + " px)");
@@ -212,12 +245,6 @@ public final class HuskyLensRangeTest extends OpMode {
         telemetry.addLine("G1: sticks drive, LB half speed, A samples for 1 second");
         telemetry.addLine("G2 target: X Red / B Blue, D-pad down Audience / up Rear");
         telemetry.update();
-    }
-
-    // The original camera's learned ID groups are recorded in TeamCode/doc/huskylens-tags.md.
-    private static int firstLearnedId(Alliance alliance, StartSide side) {
-        if (side == StartSide.REAR) return alliance == Alliance.BLUE ? 1 : 5;
-        return alliance == Alliance.RED ? 9 : 13;
     }
 
     private static final class PointCapture {
@@ -243,13 +270,13 @@ public final class HuskyLensRangeTest extends OpMode {
         }
 
         void addRead(HuskyLens.Block[] blocks) {
-            int first = firstLearnedId(alliance, side);
+            int first = HuskyLensHiveTags.firstLearnedId(alliance, side);
             boolean matched = false;
             reads++;
             for (HuskyLens.Block tag : blocks) {
                 if (tag == null || tag.id <= 0) continue;
                 observedIds.add(tag.id);
-                if (tag.id >= first && tag.id < first + 4) {
+                if (tag.id >= first && tag.id < first + HuskyLensHiveTags.TAGS_PER_CELL) {
                     matched = true;
                     maxMatchWidth = Math.max(maxMatchWidth, tag.width);
                 }
