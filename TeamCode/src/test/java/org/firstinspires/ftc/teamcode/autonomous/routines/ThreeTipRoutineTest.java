@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.pedropathing.drivetrain.Drivetrain;
@@ -77,7 +78,6 @@ public class ThreeTipRoutineTest {
             updateWithButton(routine, true);
         }
 
-        assertFalse(closeEntry.config.hasPartnerWait());
         assertEquals("Red Audience should execute all 7 paths", 7, follower.paths.size());
         assertPose(FieldPoses.ThreeTip.SIDE_FLOWER, follower.paths.get(0).endPose());
         assertPose(FieldPoses.ThreeTip.GARDEN, follower.paths.get(3).endPose());
@@ -169,10 +169,8 @@ public class ThreeTipRoutineTest {
         menu.move(-1); // Three Tip (Delayed Start)
         menu.enter();
         assertEquals(farEntry, menu.selected());
-        assertEquals(5, menu.selectedConfig().maxHiveWaitSeconds);
-        menu.adjustWait(-1);
-        menu.adjustWait(-1);
-        menu.adjustWait(-1);
+        assertEquals(1, menu.selectedConfig().maxHiveWaitSeconds);
+        menu.adjustWait(1);
         menu.back();
         assertFalse(menu.isRoutineConfirmed());
         menu.adjustWait(1);
@@ -253,7 +251,7 @@ public class ThreeTipRoutineTest {
         Pose checkPose = follower.paths.get(1).endPose();
         assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.x() + 18, checkPose.x(), 1e-6);
         assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.y() - 3, checkPose.y(), 1e-6);
-        finishRedAudienceHiveCheck(routine, robot, sideFlowerTag, 12.0);
+        finishRedAudienceHiveCheck(routine, robot, sideFlowerTag, 1.0);
         assertPose(sideFlowerTag ? FieldPoses.ThreeTip.SIDE_FLOWER_TO_SHOOT : FieldPoses.TwoTip.REAR_FLOWER_LINEUP,
                 follower.paths.get(2).endPose());
         follower.busy = false;
@@ -265,7 +263,7 @@ public class ThreeTipRoutineTest {
         routine.update();
 
         assertPose(checkPose, follower.paths.get(4).endPose());
-        finishRedAudienceHiveCheck(routine, robot, gardenTag, 2.5);
+        finishRedAudienceHiveCheck(routine, robot, gardenTag, 1.0);
         Pose startSideShot = new Pose(closeEntry.config.startPose.x(), RobotGeometry.robotHalfLength + 3,
                 closeEntry.config.startPose.heading());
         assertPose(gardenTag ? startSideShot : FieldPoses.TwoTip.REAR_FLOWER_LINEUP, follower.paths.get(5).endPose());
@@ -543,11 +541,71 @@ public class ThreeTipRoutineTest {
     }
 
     private List<Path> runPathTest(AutoCatalog.Entry entry) {
+        return runPathTest(entry, entry.config);
+    }
+
+    @Test public void detectionOffUsesTheDirectTwoTipShotsAndGardenFirstThreeTip() {
+        AutoCatalog.Entry plus = AutoCatalog.ENTRIES.stream()
+                .filter(candidate -> candidate.config.alliance == Alliance.RED
+                        && candidate.config.name.equals("Two Tip Plus"))
+                .findFirst().orElseThrow(AssertionError::new);
+        for (AutoCatalog.Entry route : new AutoCatalog.Entry[]{plus, blueCounterpart(plus)}) {
+            AutoConfig config = route.config.withHiveDetectionEnabled(false);
+            List<Path> paths = runPathTest(route, config);
+            assertEquals(7, paths.size());
+            Pose oppositeShot = FieldPoses.forAlliance(FieldPoses.TwoTip.REAR_FLOWER_LINEUP, config.alliance);
+            assertPose(oppositeShot, paths.get(1).endPose());
+            assertPose(oppositeShot, paths.get(5).endPose());
+            assertPose(paths.get(4).endPose(), paths.get(5).get(0));
+        }
+
+        AutoConfig config = closeEntry.config.withHiveDetectionEnabled(false);
+        List<Path> paths = runPathTest(closeEntry, config);
+        assertEquals(4, paths.size());
+        assertEquals(4, config.partnerWaitSeconds);
+        assertPose(FieldPoses.ThreeTip.GARDEN, paths.get(0).endPose());
+        assertPose(FieldPoses.ThreeTip.SIDE_FLOWER, paths.get(1).endPose());
+    }
+
+    @Test public void detectionTogglePersistsAcrossSelectionsAndBypassesDelayedPreloadWait() {
+        AutoMenu menu = new AutoMenu(AutoCatalog.ENTRIES);
+        assertTrue(menu.isHiveDetectionEnabled());
+        menu.toggleHiveDetection();
+        menu.move(1); // Red
+        menu.enter();
+        menu.move(1); // Rear
+        menu.enter();
+        menu.move(-1); // Three Tip (Delayed Start)
+        menu.enter();
+        assertEquals(farEntry, menu.selected());
+        assertFalse(menu.selectedConfig().hasHiveWait());
+        menu.cycleParkSpot();
+        assertFalse(menu.selectedConfig().hiveDetectionEnabled);
+        menu.toggleHiveDetection();
+        assertTrue(menu.selectedConfig().hasHiveWait());
+        menu.toggleHiveDetection();
+
+        for (AutoCatalog.Entry route : AutoCatalog.ENTRIES) {
+            if (!route.config.hasHiveWait()) continue;
+            Robot robot = createMockRobot();
+            AutoContext context = new AutoContext(route.config.withHiveDetectionEnabled(false),
+                    follower, robot, AutoContext.Mode.COMPETITION);
+            AutoRoutine routine = route.create(context);
+            routine.start();
+            routine.update();
+            assertTrue(routine.state().contains("Shoot preload"));
+            verifyNoInteractions(robot.vision);
+        }
+        menu.reset();
+        assertTrue(menu.isHiveDetectionEnabled());
+    }
+
+    private List<Path> runPathTest(AutoCatalog.Entry entry, AutoConfig config) {
         follower.paths.clear();
-        follower.pose = entry.config.startPose;
+        follower.pose = config.startPose;
         follower.busy = false;
         aDown.set(false);
-        AutoRoutine routine = entry.create(new AutoContext(entry.config, follower, null,
+        AutoRoutine routine = entry.create(new AutoContext(config, follower, null,
                 AutoContext.Mode.PATH_TEST, aDown::get));
         routine.start();
         for (int step = 0; step < 40 && !routine.isFinished(); step++) {

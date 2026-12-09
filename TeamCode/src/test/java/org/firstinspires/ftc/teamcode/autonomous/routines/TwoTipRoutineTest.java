@@ -280,10 +280,10 @@ public class TwoTipRoutineTest {
         verify(hiveTimer).reset();
         verify(robot.intake, never()).stopCollecting();
         assertEquals(4, follower.paths.size());
-        when(hiveTimer.seconds()).thenReturn(2.49);
+        when(hiveTimer.seconds()).thenReturn(0.99);
         routine.update();
         assertEquals(4, follower.paths.size());
-        when(hiveTimer.seconds()).thenReturn(2.5);
+        when(hiveTimer.seconds()).thenReturn(1.0);
         routine.update();
         assertEquals(5, follower.paths.size());
         assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(follower.paths.get(4).endPose()), 1e-6);
@@ -404,10 +404,10 @@ public class TwoTipRoutineTest {
         follower.busy = false;
         routine.update();
         if (!tagSeen) {
-            when(timer.seconds()).thenReturn(2.49);
+            when(timer.seconds()).thenReturn(1.99);
             routine.update();
             assertEquals(1, follower.paths.size());
-            when(timer.seconds()).thenReturn(2.5);
+            when(timer.seconds()).thenReturn(2.0);
             routine.update();
         }
         verify(timer).reset();

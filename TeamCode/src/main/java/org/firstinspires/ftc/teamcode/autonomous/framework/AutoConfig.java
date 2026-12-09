@@ -10,12 +10,14 @@ import java.util.Objects;
  * coordinates; each catalog entry must supply the correct measured starting pose.
  */
 public final class AutoConfig {
+    public static final int DEFAULT_HIVE_WAIT_SECONDS = 1;
     private static final int NO_WAIT = -1;
     public final String name;
     public final Alliance alliance;
     public final StartSide startSide;
     public final Pose startPose;
     public final boolean allowPoseHandoff;
+    public final boolean hiveDetectionEnabled;
     public final int maxHiveWaitSeconds;
     public final int partnerWaitSeconds;
     public final ParkSpot parkSpot;
@@ -27,23 +29,25 @@ public final class AutoConfig {
     /** Disable handoff for a placeholder pose or a diagnostic placement. */
     public AutoConfig(String name, Alliance alliance, StartSide startSide, Pose startPose,
                       boolean allowPoseHandoff) {
-        this(name, alliance, startSide, startPose, allowPoseHandoff, NO_WAIT, NO_WAIT, ParkSpot.MIDDLE);
+        this(name, alliance, startSide, startPose, allowPoseHandoff, true, NO_WAIT, NO_WAIT, ParkSpot.MIDDLE);
     }
 
     private AutoConfig(String name, Alliance alliance, StartSide startSide, Pose startPose,
-                       boolean allowPoseHandoff, int maxHiveWaitSeconds, int partnerWaitSeconds,
+                       boolean allowPoseHandoff, boolean hiveDetectionEnabled,
+                       int maxHiveWaitSeconds, int partnerWaitSeconds,
                        ParkSpot parkSpot) {
         this.name = Objects.requireNonNull(name);
         this.alliance = Objects.requireNonNull(alliance);
         this.startSide = Objects.requireNonNull(startSide);
         this.startPose = Objects.requireNonNull(startPose);
         this.allowPoseHandoff = allowPoseHandoff;
+        this.hiveDetectionEnabled = hiveDetectionEnabled;
         this.maxHiveWaitSeconds = maxHiveWaitSeconds;
         this.partnerWaitSeconds = partnerWaitSeconds;
         this.parkSpot = Objects.requireNonNull(parkSpot);
     }
 
-    public boolean hasHiveWait() { return maxHiveWaitSeconds != NO_WAIT; }
+    public boolean hasHiveWait() { return hiveDetectionEnabled && maxHiveWaitSeconds != NO_WAIT; }
     public boolean hasPartnerWait() { return partnerWaitSeconds != NO_WAIT; }
 
     /** Which Red route this start uses as its reference geometry and sequence. */
@@ -53,19 +57,25 @@ public final class AutoConfig {
 
     public AutoConfig withMaxHiveWaitSeconds(int seconds) {
         if (seconds < 0) throw new IllegalArgumentException("Hive wait must be nonnegative");
-        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff,
+        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff, hiveDetectionEnabled,
                 seconds, partnerWaitSeconds, parkSpot);
     }
 
     public AutoConfig withPartnerWaitSeconds(int seconds) {
         if (seconds < 0) throw new IllegalArgumentException("Partner wait must be nonnegative");
-        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff,
+        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff, hiveDetectionEnabled,
                 maxHiveWaitSeconds, seconds, parkSpot);
     }
 
     public AutoConfig withParkSpot(ParkSpot spot) {
-        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff,
+        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff, hiveDetectionEnabled,
                 maxHiveWaitSeconds, partnerWaitSeconds, spot);
+    }
+
+    public AutoConfig withHiveDetectionEnabled(boolean enabled) {
+        if (hiveDetectionEnabled == enabled) return this;
+        return new AutoConfig(name, alliance, startSide, startPose, allowPoseHandoff, enabled,
+                maxHiveWaitSeconds, partnerWaitSeconds, parkSpot);
     }
 
     public String selectionLabel() {

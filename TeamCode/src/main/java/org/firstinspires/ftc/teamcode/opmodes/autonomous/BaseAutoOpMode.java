@@ -112,6 +112,7 @@ public abstract class BaseAutoOpMode extends OpMode {
                 robot.outtake.setMotionSource(follower::pose, follower::velocity);
                 robot.outtake.setZoneRequired(false); // The routine picks where to shoot; the zone is for TeleOp
                 robot.outtake.setAutonomousAiming(true); // No lead, tighter turret check (see Outtake)
+                robot.vision.setHuskyLensEnabled(config.hiveDetectionEnabled);
                 robot.toInit();
             }
             follower.setPose(config.startPose);
@@ -193,6 +194,7 @@ public abstract class BaseAutoOpMode extends OpMode {
         Logger.recordOutput("Auto/Routine", config.selectionLabel());
         Logger.recordOutput("Auto/TimeS", autoTimer.seconds());
         Logger.recordOutput("Auto/DeadlineParking", deadlineParking);
+        Logger.recordOutput("Auto/HiveDetectionEnabled", config.hiveDetectionEnabled);
         Pose pose = follower.pose();
         Logger.recordOutput("Robot/X", pose.x());
         Logger.recordOutput("Robot/Y", pose.y());

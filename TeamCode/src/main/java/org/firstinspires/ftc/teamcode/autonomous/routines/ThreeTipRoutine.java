@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.actions.CollectAction;
 import org.firstinspires.ftc.teamcode.actions.ShootAction;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
@@ -33,8 +34,6 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private static final double SHIMMY_STEP_SECONDS = 0.25;
     private static final double GARDEN_SHIMMY_INCHES = 2.0;
     private static final double FLOWER_SHIMMY_INCHES = 1.0;
-    private static final double SIDE_FLOWER_HIVE_WAIT_SECONDS = 12.0;
-    private static final double GARDEN_HIVE_WAIT_SECONDS = 2.5;
 
 
     private enum State {
@@ -110,7 +109,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
         this.waitForHive = context.config.hasHiveWait();
         this.pathTest = context.mode == AutoContext.Mode.PATH_TEST;
         this.isClose = context.config.redRouteSide() == StartSide.AUDIENCE;
-        this.sideFlowerFirst = isClose && context.config.alliance == Alliance.RED;
+        this.sideFlowerFirst = isClose && context.config.alliance == Alliance.RED
+                && context.config.hiveDetectionEnabled;
 
         preloadCell = context.config.startSide == StartSide.AUDIENCE ? TurretAim.Cell.CLOSE : TurretAim.Cell.FAR;
 
@@ -241,7 +241,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
                             }
                         })
                 .state(State.CHECK_HIVE_AFTER_SIDE_FLOWER)
-                .transition(() -> canLeaveRedAudienceHiveCheck(SIDE_FLOWER_HIVE_WAIT_SECONDS),
+                .transition(this::canLeaveRedAudienceHiveCheck,
                         State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> {
                             if (startingCellTagSeen) {
                                 follower.follow(ThreeTipPaths.redAudienceHiveCheckToSideFlowerShot(follower.pose()));
@@ -267,7 +267,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 })
 
                 .state(State.CHECK_HIVE_AFTER_GARDEN)
-                .transition(() -> canLeaveRedAudienceHiveCheck(GARDEN_HIVE_WAIT_SECONDS),
+                .transition(this::canLeaveRedAudienceHiveCheck,
                         State.DRIVE_GARDEN_TO_SHOOT, () -> {
                             if (startingCellTagSeen) {
                                 follower.follow(TwoTipPaths.hiveCheckToStartSideShot(
@@ -304,7 +304,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
         context.follower.follow(path);
     }
 
-    private boolean canLeaveRedAudienceHiveCheck(double timeoutSeconds) {
+    private boolean canLeaveRedAudienceHiveCheck() {
         // Path Test steps through the timeout routes with A without initializing the camera.
         if (pathTest) return canAdvanceAfterDrive();
         if (!startingCellTagSeen) {
@@ -316,7 +316,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
             hiveCheckDriveFinished = true;
             waitTimer.reset();
         }
-        return startingCellTagSeen || waitTimer.seconds() >= timeoutSeconds;
+        return startingCellTagSeen || waitTimer.seconds() >= AutoConfig.DEFAULT_HIVE_WAIT_SECONDS;
     }
 
     private void driveToOppositeCellShot() {
@@ -486,9 +486,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
         if (waitingForAdvance) return "Press A to advance | Finished " + current.label;
         if (hiveCheckDriveFinished && (current == State.CHECK_HIVE_AFTER_SIDE_FLOWER
                 || current == State.CHECK_HIVE_AFTER_GARDEN)) {
-            double timeout = current == State.CHECK_HIVE_AFTER_SIDE_FLOWER
-                    ? SIDE_FLOWER_HIVE_WAIT_SECONDS : GARDEN_HIVE_WAIT_SECONDS;
-            return String.format("%s (%.1f / %.1fs)", current.label, waitTimer.seconds(), timeout);
+            return String.format("%s (%.1f / %ds)", current.label,
+                    waitTimer.seconds(), AutoConfig.DEFAULT_HIVE_WAIT_SECONDS);
         }
         return "Running " + current.label;
     }

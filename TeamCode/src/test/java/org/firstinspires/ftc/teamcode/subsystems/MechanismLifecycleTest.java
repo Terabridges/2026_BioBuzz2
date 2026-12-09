@@ -12,6 +12,7 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.PwmControl;
@@ -20,7 +21,9 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.actions.CollectAction;
@@ -41,6 +44,7 @@ import org.junit.Test;
 public class MechanismLifecycleTest {
     private final Map<String, Double> powers = new HashMap<>();
     private final Map<String, Double> servoPositions = new HashMap<>();
+    private final Set<String> blockedBeams = new HashSet<>();
     private double flywheelVelocity;
     private double batteryVoltage;
     private String failingMotor;
@@ -63,6 +67,9 @@ public class MechanismLifecycleTest {
                         }
                         if (method.getName().equals("getVoltage") && type == VoltageSensor.class) {
                             return batteryVoltage;
+                        }
+                        if (method.getName().equals("getState") && type == DigitalChannel.class) {
+                            return blockedBeams.contains(name);
                         }
                         if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
                         if (method.getName().equals("equals")) return proxy == args[0];
@@ -454,6 +461,44 @@ public class MechanismLifecycleTest {
         collect.update();
         intake.updateCommands(false);
         intake.update();
+        assertEquals(Action.Result.SUCCEEDED, collect.result());
+        assertIntakeStopped();
+    }
+
+    @Test public void flowerCollectionPausesForAFullLoadAndResumesIfABeamClears() throws InterruptedException {
+        Intake intake = new Intake(map);
+        intake.init();
+        CollectAction collect = CollectAction.forFlower(intake, 5, 0.15);
+        collect.start();
+        intake.updateCommands(false);
+        blockedBeams.add("distance_1");
+        blockedBeams.add("distance_3");
+        blockedBeams.add("distance_4");
+        for (int sample = 0; sample < 7; sample++) intake.update();
+        assertEquals(2, intake.spinner.getBallCount());
+
+        collect.update();
+        intake.updateCommands(false);
+        intake.update();
+        assertIntakeStopped();
+        assertEquals(Action.Result.RUNNING, collect.result());
+
+        blockedBeams.remove("distance_1");
+        intake.update();
+        collect.update();
+        intake.updateCommands(false);
+        intake.update();
+        assertEquals(Intake.Mode.INTAKING, intake.getMode());
+        assertTrue(powers.get("spinner") > 0);
+
+        blockedBeams.add("distance_1");
+        intake.update();
+        collect.update();
+        intake.updateCommands(false);
+        for (int sample = 0; sample < 7; sample++) intake.update();
+        assertEquals(3, intake.spinner.getBallCount());
+        Thread.sleep(175);
+        collect.update();
         assertEquals(Action.Result.SUCCEEDED, collect.result());
         assertIntakeStopped();
     }

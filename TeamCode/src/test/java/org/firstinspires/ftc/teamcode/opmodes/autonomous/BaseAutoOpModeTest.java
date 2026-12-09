@@ -28,6 +28,7 @@ import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
+import org.firstinspires.ftc.teamcode.subsystems.vision.Vision;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.junit.After;
 import org.junit.Test;
@@ -253,6 +254,7 @@ public class BaseAutoOpModeTest {
         robot.outtake = mock(Outtake.class);
         robot.intake = mock(Intake.class);
         robot.intake.spinner = mock(Spinner.class);
+        robot.vision = mock(Vision.class);
         auto.testRobot = robot;
         auto.init();
         auto.start();

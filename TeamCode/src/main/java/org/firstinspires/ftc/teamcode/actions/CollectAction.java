@@ -12,6 +12,7 @@ public final class CollectAction implements Action {
     private final ElapsedTime timer = new ElapsedTime();
     private final ElapsedTime fullTimer = new ElapsedTime();
     private final double fullDelaySeconds;
+    private final boolean pauseForFullLoad;
     private boolean targetReached;
     private Result result = Result.READY;
 
@@ -20,6 +21,16 @@ public final class CollectAction implements Action {
     }
 
     public CollectAction(Intake intake, int targetCount, double timeoutSeconds, double fullDelaySeconds) {
+        this(intake, targetCount, timeoutSeconds, fullDelaySeconds, false);
+    }
+
+    /** Stops the intake for the confirmation window so the overlap filter can count all three balls. */
+    public static CollectAction forFlower(Intake intake, double timeoutSeconds, double fullDelaySeconds) {
+        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, true);
+    }
+
+    private CollectAction(Intake intake, int targetCount, double timeoutSeconds, double fullDelaySeconds,
+                          boolean pauseForFullLoad) {
         if (targetCount < 1 || targetCount > Spinner.MAX_BALLS || !Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Collection needs a target of 1–" + Spinner.MAX_BALLS + " balls and a positive, finite timeout");
         }
@@ -30,6 +41,7 @@ public final class CollectAction implements Action {
         this.targetCount = targetCount;
         this.timeoutSeconds = timeoutSeconds;
         this.fullDelaySeconds = fullDelaySeconds;
+        this.pauseForFullLoad = pauseForFullLoad;
     }
 
     @Override public void start() {
@@ -41,15 +53,22 @@ public final class CollectAction implements Action {
 
     @Override public void update() {
         if (result != Result.RUNNING) return;
-        if (intake.spinner.getBallCount() >= targetCount) {
-            if (!targetReached) {
-                targetReached = true;
-                fullTimer.reset();
-            }
-            if (fullTimer.seconds() >= fullDelaySeconds) finish(Result.SUCCEEDED);
-        } else {
-            targetReached = false;
-            if (timer.seconds() >= timeoutSeconds) finish(Result.TIMED_OUT);
+        boolean countReached = intake.spinner.getBallCount() >= targetCount;
+        boolean readyToConfirm = pauseForFullLoad ? intake.spinner.areAllBeamsBlocked() : countReached;
+        if (readyToConfirm && !targetReached) {
+            fullTimer.reset();
+            if (pauseForFullLoad) intake.stopCollecting();
+        } else if (!readyToConfirm && targetReached && pauseForFullLoad) {
+            intake.collect();
+        }
+        targetReached = readyToConfirm;
+
+        // Give a load that looks full at the deadline its short confirmation window.
+        if (targetReached && fullTimer.seconds() < fullDelaySeconds) return;
+        if (targetReached && countReached) {
+            finish(Result.SUCCEEDED);
+        } else if (timer.seconds() >= timeoutSeconds) {
+            finish(Result.TIMED_OUT);
         }
     }
 

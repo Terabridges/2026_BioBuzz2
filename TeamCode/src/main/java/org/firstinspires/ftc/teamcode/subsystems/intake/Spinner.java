@@ -25,6 +25,7 @@ public class Spinner implements Subsystem {
     public static final int MAX_BALLS = 3;
     private int ballCount = 0;
     private double spinnerPow = 0.0;
+    private boolean allBeamsBlocked;
 
     private final ElapsedTime sensor1Timer = new ElapsedTime();
     private final ElapsedTime sensor4Timer = new ElapsedTime();
@@ -72,8 +73,10 @@ public class Spinner implements Subsystem {
     public int getBallCount() { return ballCount; }
     public void setBallCount(int count) { this.ballCount = Math.max(0, Math.min(MAX_BALLS, count)); }
     public boolean isFull() { return ballCount >= MAX_BALLS; }
+    public boolean areAllBeamsBlocked() { return allBeamsBlocked; }
 
     public void initBallCount() {
+        allBeamsBlocked = false;
         sensor1Timer.reset();
         sensor4Timer.reset();
         sensor1HoldTimer.reset();
@@ -87,6 +90,8 @@ public class Spinner implements Subsystem {
                 isSensor3Broken(),
                 isSensor4Broken()
         };
+        // The installed collection beams are 1, 3, and 4.
+        allBeamsBlocked = sensors[0] && sensors[2] && sensors[3];
 
         int rawCount = 0;
         int clusterSize = 0;

@@ -17,7 +17,6 @@ import org.firstinspires.ftc.teamcode.autonomous.routines.*;
  - Competition initializes Robot at Start when the selected entry needs it.
  */
 public final class AutoCatalog {
-    private static final int DEFAULT_HIVE_WAIT_SECONDS = 5;
     public static final class Entry {
         public final AutoConfig config;
         public final boolean requiresRobot;
@@ -63,14 +62,13 @@ public final class AutoCatalog {
                     true, TwoTipRoutine::new));
             entries.add(new Entry(new AutoConfig("Two Tip Plus", alliance, fieldSide, start),
                     true, context -> new TwoTipRoutine(context, true)));
-            AutoConfig threeTip = new AutoConfig("Three Tip", alliance, fieldSide, start);
-            if (alliance == Alliance.BLUE) threeTip = threeTip.withPartnerWaitSeconds(4);
+            AutoConfig threeTip = new AutoConfig("Three Tip", alliance, fieldSide, start).withPartnerWaitSeconds(4);
             entries.add(new Entry(threeTip, true, ThreeTipRoutine::new));
         } else {
             entries.add(new Entry(new AutoConfig("Two Tip (Delayed Start)", alliance, fieldSide, start)
-                    .withMaxHiveWaitSeconds(DEFAULT_HIVE_WAIT_SECONDS), true, TwoTipRoutine::new));
+                    .withMaxHiveWaitSeconds(AutoConfig.DEFAULT_HIVE_WAIT_SECONDS), true, TwoTipRoutine::new));
             entries.add(new Entry(new AutoConfig("Three Tip (Delayed Start)", alliance, fieldSide, start)
-                    .withMaxHiveWaitSeconds(DEFAULT_HIVE_WAIT_SECONDS), true, ThreeTipRoutine::new));
+                    .withMaxHiveWaitSeconds(AutoConfig.DEFAULT_HIVE_WAIT_SECONDS), true, ThreeTipRoutine::new));
         }
     }
     private AutoCatalog() {}
