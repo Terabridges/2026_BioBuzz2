@@ -304,8 +304,21 @@ public final class ThreeTipRoutine implements AutoRoutine {
         context.follower.follow(path);
     }
 
+    @Override public HiveCheck hiveCheck() {
+        if (result != Result.RUNNING) return null;
+        switch ((State) machine.getState()) {
+            case WAIT_FOR_HIVE_PRELOAD:
+                return waitForHive && !isClose ? HiveCheck.WAIT_FOR_HIVE_PRELOAD : null;
+            case WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN:
+                return waitForHive && isClose ? HiveCheck.WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN : null;
+            case CHECK_HIVE_AFTER_SIDE_FLOWER: return HiveCheck.CHECK_HIVE_AFTER_SIDE_FLOWER;
+            case CHECK_HIVE_AFTER_GARDEN: return HiveCheck.CHECK_HIVE_AFTER_GARDEN;
+            default: return null;
+        }
+    }
+
     private boolean canLeaveRedAudienceHiveCheck() {
-        // Path Test steps through the timeout routes with A without initializing the camera.
+        // Path Test steps through the timeout routes with A, independently of detections.
         if (pathTest) return canAdvanceAfterDrive();
         if (!startingCellTagSeen) {
             startingCellTagSeen = context.testMechanism(robot -> HuskyLensHiveTags.seesCell(

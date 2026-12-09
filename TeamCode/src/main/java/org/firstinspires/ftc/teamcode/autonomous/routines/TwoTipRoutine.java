@@ -192,8 +192,10 @@ public final class TwoTipRoutine implements AutoRoutine {
                         GARDEN_WAIT_SECONDS, GARDEN_SHIMMY_SIDE_INCHES),
                         detectHive ? State.CHECK_GARDEN_HIVE : State.CROSS_TO_GARDEN_SHOT, () -> {
                             if (detectHive) {
-                                startHiveCheck(initialCell.opposite(),
-                                        TwoTipPaths.toRearFlowerLineup(follower.pose(), context.config.alliance));
+                                Pose check = TwoTipPaths.gardenHiveCheckPose(
+                                        context.config.alliance, context.config.startSide);
+                                startHiveCheck(initialCell.opposite(), TwoTipPaths.toRearFlowerLineup(
+                                        follower.pose(), context.config.alliance, check));
                             } else {
                                 gardenShotOnOppositeSide = true;
                                 driveToOppositeSideShot();
@@ -376,8 +378,9 @@ public final class TwoTipRoutine implements AutoRoutine {
 
     private void departSideFlower() {
         if (context.config.hiveDetectionEnabled) {
-            startHiveCheck(initialCell, TwoTipPaths.sideFlowerToHiveCheck(
-                    context.follower.pose(), sideFlowerHiveCheckTarget));
+            Pose check = TwoTipPaths.startingSideHiveCheckPose(sideFlowerHiveCheckTarget,
+                    context.config.alliance, context.config.startSide);
+            startHiveCheck(initialCell, TwoTipPaths.sideFlowerToHiveCheck(context.follower.pose(), check));
         } else {
             driveToOppositeSideShot();
         }
@@ -393,6 +396,16 @@ public final class TwoTipRoutine implements AutoRoutine {
         hiveCheckPathFinished = false;
         context.runMechanism(robot -> robot.outtake.setTargetCell(cell));
         context.follower.follow(path);
+    }
+
+    @Override public HiveCheck hiveCheck() {
+        if (result != Result.RUNNING) return null;
+        switch ((State) machine.getState()) {
+            case WAIT_FOR_HIVE: return waitForHive ? HiveCheck.WAIT_FOR_HIVE : null;
+            case CHECK_GARDEN_HIVE: return HiveCheck.CHECK_GARDEN_HIVE;
+            case CHECK_START_SIDE_HIVE: return HiveCheck.CHECK_START_SIDE_HIVE;
+            default: return null;
+        }
     }
 
     private boolean canLeaveHiveCheck(StartSide cellSide, int timeoutSeconds) {

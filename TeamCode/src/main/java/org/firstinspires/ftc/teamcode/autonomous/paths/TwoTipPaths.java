@@ -7,6 +7,7 @@ import com.pedropathing.paths.interpolator.Interpolator;
 
 import java.util.function.UnaryOperator;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses.TwoTip;
 import org.firstinspires.ftc.teamcode.config.RobotGeometry;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -85,6 +86,25 @@ public final class TwoTipPaths {
                 intakeStop.y() - direction * HIVE_CHECK_END_WALL_SHIFT_INCHES, intakeStop.heading());
     }
 
+    public static Pose gardenHiveCheckPose(Alliance alliance, StartSide startSide) {
+        return closerToCell(FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance),
+                alliance, startSide.opposite(), 4);
+    }
+
+    public static Pose startingSideHiveCheckPose(Pose nominalPose, Alliance alliance, StartSide startSide) {
+        return closerToCell(nominalPose, alliance, startSide, 2);
+    }
+
+    private static Pose closerToCell(Pose nominalPose, Alliance alliance, StartSide side, double offset) {
+        Pose redCell = side == StartSide.AUDIENCE ? FieldLandmarks.RED_HIVE_AUDIENCE_CELL_UP_AIM
+                : FieldLandmarks.RED_HIVE_REAR_CELL_UP_AIM;
+        double cellX = alliance == Alliance.RED ? redCell.x() : FieldLandmarks.FIELD_SIZE_INCHES - redCell.x();
+        double dx = cellX - nominalPose.x();
+        double dy = redCell.y() - nominalPose.y();
+        double scale = offset / Math.hypot(dx, dy);
+        return new Pose(nominalPose.x() + dx * scale, nominalPose.y() + dy * scale, nominalPose.heading());
+    }
+
     public static Path gardenToHiveCheck(Pose start, Pose end) {
         return Paths.line(start, end).linear(start, end);
     }
@@ -94,7 +114,10 @@ public final class TwoTipPaths {
     }
 
     public static Path toRearFlowerLineup(Pose start, Alliance alliance) {
-        Pose end = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance);
+        return toRearFlowerLineup(start, alliance, FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance));
+    }
+
+    public static Path toRearFlowerLineup(Pose start, Alliance alliance, Pose end) {
         // Keep the curve in the side-wall corridor until it passes the Hive frame.
         return Paths.curve(start, FieldPoses.forAlliance(RED_SIDE_WALL_CONTROL, alliance),
                         FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance), end)
