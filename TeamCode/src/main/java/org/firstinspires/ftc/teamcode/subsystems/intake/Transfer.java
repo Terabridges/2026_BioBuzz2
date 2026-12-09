@@ -14,7 +14,6 @@ public class Transfer implements Subsystem {
     //---------------- Hardware ----------------
     private DcMotorEx transfer;
     private Servo blocker;
-    //TODO figure out which distance we are using and implement them
 
     //---------------- Software ----------------
     private final Utility util = new Utility();
@@ -23,11 +22,10 @@ public class Transfer implements Subsystem {
     private double blockerPos = 0.0;
     private boolean blockerChanged = false;
 
-    private final double blockerMin = 0.52;
-    private final double blockerMax = 0.66;
-    private final double blockerClosedPos = 0.52;
-    private final double blockerOpenPos = 0.62;
-    private final double blockerStart = blockerClosedPos;
+    private final double blockerMin = 0.49;
+    private final double blockerMax = 0.65;
+    private final double blockerClosedPos = 0.495;
+    private final double blockerOpenPos = 0.63;
     private boolean blockerOpen = false;
 
     private final double transferDefaultPow = 1.0;
@@ -101,14 +99,17 @@ public class Transfer implements Subsystem {
     @Override
     public void init(){
         stop();
-        closeBlocker();
     }
 
     @Override
     public void stop(){
         transferPow = 0;
-        blockerChanged = false;
-        setTransfer(0);
+        closeBlocker();
+        try {
+            setTransfer(0);
+        } finally {
+            writeBlocker();
+        }
     }
 
     @Override
@@ -116,8 +117,12 @@ public class Transfer implements Subsystem {
         setTransfer(transferPow);
 
         if (blockerChanged){
-            setBlocker(blockerPos);
-            blockerChanged = false;
+            writeBlocker();
         }
+    }
+
+    private void writeBlocker() {
+        setBlocker(blockerPos);
+        blockerChanged = false;
     }
 }

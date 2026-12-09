@@ -1,9 +1,15 @@
 package org.firstinspires.ftc.teamcode.opmodes.autonomous;
 
 import static org.junit.Assert.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
@@ -12,6 +18,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
+import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.junit.After;
 import org.junit.Test;
@@ -36,6 +43,7 @@ public class BaseAutoOpModeTest {
         int updates;
         int stops;
         boolean finishOnUpdate;
+        boolean parks;
         RuntimeException startFailure;
         RuntimeException updateFailure;
         RuntimeException stopFailure;
@@ -55,11 +63,12 @@ public class BaseAutoOpModeTest {
             if (stopFailure != null) throw stopFailure;
         }
         @Override public Result result() { return result; }
+        @Override public boolean hasParked() { return parks && result == Result.SUCCEEDED; }
         @Override public String state() { return result.name(); }
     }
 
     private static final class TestAuto extends BaseAutoOpMode {
-        final AutoConfig config = new AutoConfig("Test", Alliance.BLUE, StartSide.GARDEN, Pose.zero());
+        final AutoConfig config = new AutoConfig("Test", Alliance.BLUE, StartSide.REAR, Pose.zero());
         TestFollower follower;
         TestRoutine nextRoutine = new TestRoutine();
         AutoContext createdContext;
@@ -102,6 +111,16 @@ public class BaseAutoOpModeTest {
         auto.loop();
         assertEquals(before + 1, auto.follower.updates);
         assertEquals(1, auto.nextRoutine.updates);
+    }
+
+    @Test public void competitionInitLeavesMechanismsAndDriveIdle() {
+        TestAuto auto = new TestAuto();
+        auto.mode = AutoContext.Mode.COMPETITION;
+        auto.init();
+        auto.init_loop();
+        assertEquals(0, auto.follower.updates);
+        assertNull(auto.createdContext);
+        auto.stop();
     }
 
     @Test public void completionCleansUpOnceAndStopsFurtherUpdates() {
@@ -185,6 +204,7 @@ public class BaseAutoOpModeTest {
         auto.loop();
         FollowerManager teleop = FollowerManager.forTeleOp(null);
         assertTrue(teleop.resumedFromAuto());
+        assertEquals(Alliance.BLUE, teleop.allianceFromAuto().orElse(null));
         assertSame(auto.follower, teleop.follower());
         int updates = auto.follower.updates;
         auto.loop();
@@ -200,5 +220,44 @@ public class BaseAutoOpModeTest {
         auto.stop();
         assertEquals(AutoRoutine.Result.CANCELLED, auto.nextRoutine.result());
         assertSame(auto.follower, FollowerManager.forTeleOp(null).follower());
+    }
+
+    @Test public void parkedAutoFlashesLightsUntilStoppedWithoutUpdatingTheFollower() throws Exception {
+        Servo left = mock(Servo.class);
+        Servo right = mock(Servo.class);
+        TestAuto auto = new TestAuto();
+        auto.hardwareMap = new HardwareMap(null, null) {
+            @Override public <T> T tryGet(Class<? extends T> type, String name) {
+                return type.cast(name.equals("light_left") ? left : right);
+            }
+        };
+        auto.mode = AutoContext.Mode.COMPETITION;
+        auto.requestRobot = false;
+        auto.nextRoutine.parks = true;
+        auto.init();
+        auto.start();
+        auto.loop();
+        verifyNoInteractions(left, right);
+
+        auto.nextRoutine.finishOnUpdate = true;
+        auto.loop();
+        verify(left).setPosition(Lights.GREEN);
+        verify(right).setPosition(Lights.GREEN);
+        int followerUpdates = auto.follower.updates;
+        int routineUpdates = auto.nextRoutine.updates;
+
+        Field start = BaseAutoOpMode.class.getDeclaredField("parkLightStartNs");
+        start.setAccessible(true);
+        start.setLong(auto, System.nanoTime() - 550_000_000L);
+        auto.loop();
+        verify(left).setPosition(Lights.RED);
+        verify(right).setPosition(Lights.RED);
+        assertEquals(followerUpdates, auto.follower.updates);
+        assertEquals(routineUpdates, auto.nextRoutine.updates);
+
+        auto.stop();
+        verify(left).setPosition(Lights.OFF);
+        verify(right).setPosition(Lights.OFF);
+        assertEquals(1, auto.nextRoutine.stops);
     }
 }

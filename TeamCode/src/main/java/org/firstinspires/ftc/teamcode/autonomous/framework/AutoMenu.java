@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
  */
 public final class AutoMenu {
     private enum Level { ALLIANCE, SIDE, ROUTINE }
+    private static final int MAX_WAIT_SECONDS = 30;
 
     private final List<AutoCatalog.Entry> entries;
     private Level level;
@@ -23,6 +24,12 @@ public final class AutoMenu {
     private Alliance alliance;
     private StartSide side;
     private AutoCatalog.Entry selected;
+    private AutoConfig selectedConfig;
+    private Integer adjustedHiveWaitSeconds;
+    private Integer adjustedPartnerWaitSeconds;
+    private ParkSpot adjustedParkSpot;
+    private boolean confirmed;
+    private boolean routineConfirmed;
 
     public AutoMenu(List<AutoCatalog.Entry> entries) {
         if (entries.isEmpty()) throw new IllegalArgumentException("Auto menu needs at least one routine");
@@ -39,10 +46,27 @@ public final class AutoMenu {
         alliance = null;
         side = null;
         selected = entries.get(0);
+        selectedConfig = selected.config;
+        adjustedHiveWaitSeconds = null;
+        adjustedPartnerWaitSeconds = null;
+        adjustedParkSpot = null;
+        confirmed = false;
+        routineConfirmed = false;
     }
 
     public AutoCatalog.Entry selected() { return selected; }
+    public AutoConfig selectedConfig() { return selectedConfig; }
+    public boolean isConfirmed() { return confirmed; }
+    public boolean isRoutineConfirmed() { return routineConfirmed; }
     public int cursor() { return cursor; }
+
+    public String selectionLabel() {
+        String allianceLabel = level == Level.ALLIANCE ? "____" : alliance.label;
+        String sideLabel = level == Level.ROUTINE ? side.label : "____";
+        boolean routineChosen = level == Level.ROUTINE && confirmed
+                && selected.config.alliance == alliance && selected.config.startSide == side;
+        return allianceLabel + " > " + sideLabel + " > " + (routineChosen ? selected.config.name : "____");
+    }
 
     public String location() {
         if (level == Level.ALLIANCE) return "Choose alliance";
@@ -61,7 +85,31 @@ public final class AutoMenu {
     }
 
     public void move(int direction) {
-        cursor = Math.floorMod(cursor + direction, options().size());
+        int nextCursor = Math.floorMod(cursor + direction, options().size());
+        if (nextCursor != cursor) routineConfirmed = false;
+        cursor = nextCursor;
+    }
+
+    public void adjustWait(int direction) {
+        if (!routineConfirmed) return;
+        if (selectedConfig.hasHiveWait()) {
+            adjustedHiveWaitSeconds = adjustedWait(selectedConfig.maxHiveWaitSeconds, direction);
+            selectedConfig = selectedConfig.withMaxHiveWaitSeconds(adjustedHiveWaitSeconds);
+        } else if (selectedConfig.hasPartnerWait()) {
+            adjustedPartnerWaitSeconds = adjustedWait(selectedConfig.partnerWaitSeconds, direction);
+            selectedConfig = selectedConfig.withPartnerWaitSeconds(adjustedPartnerWaitSeconds);
+        }
+    }
+
+    /** Cycles Bottom -> Middle -> Top for the confirmed routine; the choice carries to later picks. */
+    public void cycleParkSpot() {
+        if (!routineConfirmed) return;
+        adjustedParkSpot = selectedConfig.parkSpot.next();
+        selectedConfig = selectedConfig.withParkSpot(adjustedParkSpot);
+    }
+
+    private static int adjustedWait(int seconds, int direction) {
+        return Math.max(0, Math.min(MAX_WAIT_SECONDS, seconds + direction));
     }
 
     public void enter() {
@@ -77,10 +125,21 @@ public final class AutoMenu {
             cursor = 0;
         } else {
             selected = routines().get(cursor);
+            selectedConfig = selected.config;
+            if (selectedConfig.hasHiveWait() && adjustedHiveWaitSeconds != null) {
+                selectedConfig = selectedConfig.withMaxHiveWaitSeconds(adjustedHiveWaitSeconds);
+            }
+            if (selectedConfig.hasPartnerWait() && adjustedPartnerWaitSeconds != null) {
+                selectedConfig = selectedConfig.withPartnerWaitSeconds(adjustedPartnerWaitSeconds);
+            }
+            if (adjustedParkSpot != null) selectedConfig = selectedConfig.withParkSpot(adjustedParkSpot);
+            confirmed = true;
+            routineConfirmed = true;
         }
     }
 
     public void back() {
+        routineConfirmed = false;
         if (level == Level.ROUTINE) {
             level = Level.SIDE;
             cursor = sideCursor;

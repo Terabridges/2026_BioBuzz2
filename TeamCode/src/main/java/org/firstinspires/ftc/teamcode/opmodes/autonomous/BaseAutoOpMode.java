@@ -11,43 +11,55 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
+import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
 
 /**
  * Common FTC lifecycle: initialize hardware/follower, accept pre-start selection,
  * start a fresh routine, update it each loop, and stop on completion or Driver Station Stop.
  * Owns manager/Robot updates and status telemetry, not strategy-specific states or paths.
- * Robot receives the same follower; only FollowerManager updates it.
+ * Robot owns mechanisms; only FollowerManager updates the drivetrain follower.
  * A started competition auto offers its stopped follower to the next TeleOp.
  * Init-only runs, failed runs, and path tests never publish a handoff.
  * PATH_TEST initializes only the follower, excluding unrelated mechanism hardware.
  */
 public abstract class BaseAutoOpMode extends OpMode {
+    private static final boolean FLASH_LIGHTS_AFTER_PARK = true;
+    private static final long PARK_LIGHT_COLOR_NANOS = 500_000_000L;
+
     private Follower follower;
     private FollowerManager followerManager;
     private Robot robot;
     private AutoConfig config;
     private AutoRoutine routine;
     private boolean stopped;
+    private boolean routineStopped;
     private boolean started;
     private boolean failed;
     private final ElapsedTime autoTimer = new ElapsedTime();
+    private long lastLoopStartNs;
+    private Lights parkedLights;
+    private long parkLightStartNs;
 
     protected abstract AutoConfig selectedConfig();
     protected abstract AutoRoutine createRoutine(AutoContext context);
 
     protected AutoContext.Mode executionMode() { return AutoContext.Mode.COMPETITION; }
+    protected boolean pathTestAdvanceDown() { return false; }
 
     /** Path-only diagnostics override this to avoid initializing unrelated hardware. */
     protected boolean usesRobot() { return executionMode() != AutoContext.Mode.PATH_TEST; }
-    protected Robot createRobot() { return new Robot(hardwareMap, telemetry, follower); }
+    protected Robot createRobot() { return new Robot(hardwareMap, telemetry); }
     protected Follower createFollower() { return Constants.create(hardwareMap); }
     protected void resetSelection() {}
     protected void updateSelection() {}
-    protected void addSelectionTelemetry() {}
+    protected void addSelectionTelemetry() {
+        telemetry.addData("SELECTED AUTO", config.selectionLabel());
+    }
 
     @Override public final void init() {
         if (follower != null) stop();
         stopped = false;
+        routineStopped = false;
         started = false;
         failed = false;
         robot = null;
@@ -58,10 +70,6 @@ public abstract class BaseAutoOpMode extends OpMode {
         resetSelection();
         follower = createFollower();
         followerManager = new FollowerManager(hardwareMap, follower);
-        if (executionMode() != AutoContext.Mode.PATH_TEST && usesRobot()) {
-            robot = createRobot();
-            robot.toInit();
-        }
         config = selectedConfig();
         follower.setPose(config.startPose);
         showTelemetry();
@@ -70,20 +78,25 @@ public abstract class BaseAutoOpMode extends OpMode {
     @Override public final void init_loop() {
         updateSelection();
         AutoConfig selected = selectedConfig();
-        if (selected != config) {
-            config = selected;
-            follower.setPose(config.startPose);
-        }
-        followerManager.update();
+        if (!selected.startPose.equals(config.startPose)) follower.setPose(selected.startPose);
+        config = selected;
         showTelemetry();
     }
 
     @Override public final void start() {
         // Selection is frozen from here onward; nothing moves in init_loop.
         try {
+            if (executionMode() != AutoContext.Mode.PATH_TEST && usesRobot()) {
+                robot = createRobot();
+                robot.outtake.setMotionSource(follower::pose, follower::velocity);
+                robot.outtake.setZoneRequired(false); // The routine picks where to shoot; the zone is for TeleOp
+                robot.toInit();
+            }
             follower.setPose(config.startPose);
-            routine = createRoutine(new AutoContext(config, follower, robot, executionMode()));
+            routine = createRoutine(new AutoContext(
+                    config, follower, robot, executionMode(), this::pathTestAdvanceDown));
             autoTimer.reset();
+            lastLoopStartNs = 0;
             routine.start();
             started = true;
         } catch (RuntimeException failure) {
@@ -93,14 +106,32 @@ public abstract class BaseAutoOpMode extends OpMode {
     }
 
     @Override public final void loop() {
-        if (stopped) return;
+        if (stopped || (routineStopped && parkedLights == null)) return;
+        long now = System.nanoTime();
+        if (lastLoopStartNs != 0) {
+            telemetry.addData("Loop time (ms)", "%.2f", (now - lastLoopStartNs) / 1_000_000.0);
+        }
+        lastLoopStartNs = now;
         try {
-            followerManager.update();
-            if (routine != null && !routine.isFinished()) routine.update();
-            if (routine != null && routine.isFinished()) {
-                stop();
-            } else if (robot != null) {
-                robot.update();
+            if (!routineStopped) {
+                followerManager.update();
+                if (routine != null && !routine.isFinished()) routine.update();
+                if (routine != null && routine.isFinished()) {
+                    boolean flash = FLASH_LIGHTS_AFTER_PARK && routine.hasParked()
+                            && executionMode() == AutoContext.Mode.COMPETITION;
+                    stopRoutine();
+                    if (flash) {
+                        parkedLights = robot == null ? Lights.ifConfigured(hardwareMap) : robot.outtake.lights;
+                        parkLightStartNs = now;
+                    }
+                } else if (robot != null) {
+                    robot.update();
+                }
+            }
+            if (parkedLights != null) {
+                long colorStep = (now - parkLightStartNs) / PARK_LIGHT_COLOR_NANOS;
+                parkedLights.setLights(colorStep % 2 == 0 ? Lights.GREEN : Lights.RED);
+                parkedLights.update();
             }
             showTelemetry();
         } catch (RuntimeException failure) {
@@ -124,6 +155,20 @@ public abstract class BaseAutoOpMode extends OpMode {
         if (stopped) return;
         stopped = true;
         try {
+            stopRoutine();
+        } finally {
+            if (parkedLights != null) {
+                parkedLights.setLights(Lights.OFF);
+                parkedLights.update();
+                parkedLights = null;
+            }
+        }
+    }
+
+    private void stopRoutine() {
+        if (routineStopped) return;
+        routineStopped = true;
+        try {
             if (routine != null) routine.stop();
         } finally {
             try {
@@ -132,21 +177,29 @@ public abstract class BaseAutoOpMode extends OpMode {
                 if (followerManager != null) followerManager.stop();
             }
         }
-        if (started && !failed && executionMode() == AutoContext.Mode.COMPETITION) {
-            followerManager.handoffToTeleOp();
+        if (started && !failed && config.allowPoseHandoff && executionMode() == AutoContext.Mode.COMPETITION) {
+            followerManager.handoffToTeleOp(config.alliance);
         }
     }
 
     private void showTelemetry() {
-        telemetry.addData("Auto", config.selectionLabel());
+        if (routine == null) {
+            addSelectionTelemetry();
+            telemetry.update();
+            return;
+        }
+        telemetry.addData("SELECTED AUTO", config.selectionLabel());
         telemetry.addData("Mode", executionMode());
-        telemetry.addData("State", routine == null ? "Ready" : routine.state());
-        telemetry.addData("Result", routine == null ? AutoRoutine.Result.READY : routine.result());
-        telemetry.addData("Elapsed (s)", routine == null ? 0.0 : autoTimer.seconds());
+        telemetry.addData("State", routine.state());
+        telemetry.addData("Result", routine.result());
+        if (robot != null) {
+            telemetry.addData("Intake", "%s (%d balls)",
+                    robot.intake.getMode(), robot.intake.spinner.getBallCount());
+        }
+        telemetry.addData("Elapsed (s)", autoTimer.seconds());
         Pose pose = follower.pose();
         telemetry.addData("Pose (in, deg)", "%.1f, %.1f, %.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
-        if (routine == null) addSelectionTelemetry();
         telemetry.update();
     }
 }

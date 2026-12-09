@@ -1,13 +1,12 @@
 package org.firstinspires.ftc.teamcode.autonomous.framework;
 
-/**
- * Descriptive starting regions along your alliance wall, relative to your own
- * Garden and Loading Zone. These are team labels, not official starting-zone names.
- */
+/** Starting end of the field as seen from the primary audience. */
 public enum StartSide {
-    GARDEN("Garden Side"), LOADING("Loading Side");
+    AUDIENCE("Audience Side"), REAR("Rear Side");
 
     public final String label;
 
     StartSide(String label) { this.label = label; }
+
+    public StartSide opposite() { return this == AUDIENCE ? REAR : AUDIENCE; }
 }
