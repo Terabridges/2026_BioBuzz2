@@ -29,6 +29,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.control.outtake.OuttakeControl;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
+import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Shooter;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
@@ -421,19 +422,19 @@ public class MechanismLifecycleTest {
     @Test public void collectionKeepsRunningIfTheBallCountDropsDuringConfirmation() throws InterruptedException {
         Intake intake = new Intake(map);
         intake.init();
-        CollectAction collect = new CollectAction(intake, 4, 5, 0.15);
+        CollectAction collect = new CollectAction(intake, Spinner.MAX_BALLS, 5, 0.15);
         collect.start();
 
-        intake.spinner.setBallCount(4);
+        intake.spinner.setBallCount(Spinner.MAX_BALLS);
         collect.update();
-        intake.spinner.setBallCount(2);
+        intake.spinner.setBallCount(Spinner.MAX_BALLS - 1);
         Thread.sleep(175);
         collect.update();
         intake.updateCommands(false);
         assertEquals(Action.Result.RUNNING, collect.result());
         assertEquals(Intake.Mode.INTAKING, intake.getMode());
 
-        intake.spinner.setBallCount(4);
+        intake.spinner.setBallCount(Spinner.MAX_BALLS);
         collect.update();
         assertEquals(Action.Result.RUNNING, collect.result());
         Thread.sleep(175);

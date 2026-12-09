@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
+import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
 /**
  * Two goBILDA RGB indicator lights. They're plugged into servo ports, and the servo position picks the color.
@@ -57,7 +58,7 @@ public class Lights implements Subsystem {
     //---------------- Methods ----------------
     public static double colorForBallCount(int ballCount) {
         if (ballCount <= 0) return OFF;
-        if (ballCount >= 4) return GREEN;
+        if (ballCount >= Spinner.MAX_BALLS) return GREEN;
         return ORANGE;
     }
 

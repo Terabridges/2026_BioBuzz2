@@ -69,8 +69,8 @@ points.
 
 ### Rules that shape the code
 
-- **A robot may control at most 4 elements.** `Spinner`'s ball count is clamped to 0–4; intake must not
-  pull in a 5th. Hoarding is a major foul.
+- **A robot may control at most 4 elements.** Ivy holds 3 (`Spinner.MAX_BALLS`, since `distance_2` was removed
+  2026-12-08); the ball count is clamped to 0–3 and intake must not pull in a 4th. Hoarding is a major foul.
 - Nectar into a Flower before the last 60 s is a major foul per element.
 
 ## 3. Strategy
@@ -125,11 +125,11 @@ Pedro here is the 3.x API: `follower.pose()`, `follower.manual(...)`, `ManualDri
 | `blocker` | servo | Control 4 | `Transfer` |
 | `hood` | servo | Control 5 | `Shooter` |
 | `light_left`, `light_right` | goBILDA RGB lights (servo ports) | Expansion 0, 1 | `Lights` |
-| `distance_1`..`distance_4` | digital beam sensors | Expansion digital 0, 2, 4, 6 | `Spinner` |
-| `turret_left_analog` | analog (turret servo feedback) | Expansion analog **1** (the second pin of the 0–1 connector) | `Turret` |
+| `distance_1`, `distance_3`, `distance_4` | digital beam sensors | Control digital 0, 2, 3 | `Spinner` (`distance_2` removed 2026-12-08; `isSensor2Broken()` always false) |
+| `turret_left_analog` | analog (turret servo feedback) | Control analog 0 | `Turret` |
 | `pinpoint` | goBILDA Pinpoint | Control I2C **bus 1** | Pedro localizer |
 | `limelight` | Limelight 3A | USB | `Vision` |
-| `huskylens` | HuskyLens (I2C) | **not in the XML**, loaded with `tryGet` | `Vision` |
+| `huskylens` | HuskyLens (I2C) | Control I2C **bus 2** (`port="0" bus="2"`); loaded with `tryGet` | `Vision` |
 
 - **I2C gotcha:** in the config XML **`bus` is the physical I2C port; `port` is the slot on that bus**. The
   Pinpoint line is `port="0" bus="1"`. `port="1" bus="0"` means I2C 0 and gives "error communicating with
@@ -243,12 +243,12 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   2. **FIRING** (`outtake.isFiring()`): blocker open, spinner + transfer at `firePower` (0.75, Panels).
      *Why below 1.0:* at full power a 4-ball dump takes ~200 ms and the flywheel dips stack.
   3. **INTAKING** (driver RT / `CollectAction`): spinner full; transfer full with 0 balls, **12% once there's
-     1+ ball**. **FULL** (4 balls): spinner 30%, transfer 20%, so balls are held without jamming the blocker.
+     1+ ball**. **FULL** (3 balls, `Spinner.MAX_BALLS`): spinner 30%, transfer 20%, so balls are held without jamming the blocker.
   4. Otherwise stopped, blocker closed.
 - **Ball count** (`Spinner.updateBallCount()` + `RealTimeBallFilter`): counts sensors blocked right now
   (`getState()` true = blocked; sensor 1 = entry, 4 = at the blocker). While the spinner runs, two adjacent
   blocked sensors count as one straddling ball. The filter takes the most common count of the last 7.
-  `isFull()` = 4.
+  `isFull()` = 3 (`Spinner.MAX_BALLS`). Sensor 2 is gone, so it always reads clear.
 
 ### Shooter (`Shooter`)
 

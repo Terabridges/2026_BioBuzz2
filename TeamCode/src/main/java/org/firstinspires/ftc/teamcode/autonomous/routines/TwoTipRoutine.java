@@ -18,6 +18,7 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.autonomous.paths.ParkPaths;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
 import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
+import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 
 /** Unified Two Tip route handling both Close (Audience) and Far (Rear) start sides. */
@@ -137,9 +138,9 @@ public final class TwoTipRoutine implements AutoRoutine {
         sideFlowerShot = collectSideFlower ? context.mechanismAction(robot ->
                 ShootAction.afterPath(robot.outtake, robot.intake, 5.0, true)) : null;
         flowerCollect = context.mechanismAction(robot ->
-                new CollectAction(robot.intake, 4, FLOWER_WAIT_SECONDS + FLOWER_SHIMMY_SECONDS, 0.15));
+                new CollectAction(robot.intake, Spinner.MAX_BALLS, FLOWER_WAIT_SECONDS + FLOWER_SHIMMY_SECONDS, 0.15));
         gardenCollect = context.mechanismAction(robot ->
-                new CollectAction(robot.intake, 4, GARDEN_WAIT_SECONDS + GARDEN_SHIMMY_SECONDS, 0.15));
+                new CollectAction(robot.intake, Spinner.MAX_BALLS, GARDEN_WAIT_SECONDS + GARDEN_SHIMMY_SECONDS, 0.15));
         machine = buildMachine(paths);
     }
 

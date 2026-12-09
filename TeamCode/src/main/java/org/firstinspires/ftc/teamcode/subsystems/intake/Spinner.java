@@ -15,12 +15,14 @@ public class Spinner implements Subsystem {
 
     //---------------- Hardware ----------------
     private DigitalChannel sensor1; // Entry sensor
-    private DigitalChannel sensor2;
+//    private DigitalChannel sensor2; // distance_2 removed from the robot
     private DigitalChannel sensor3;
     private DigitalChannel sensor4; // Exit/Outtake sensor
     private DcMotorEx spinner;
 
     //---------------- Software ----------------
+    // Ivy holds 3 balls since distance_2 was removed (2026-12-08)
+    public static final int MAX_BALLS = 3;
     private int ballCount = 0;
     private double spinnerPow = 0.0;
 
@@ -31,12 +33,12 @@ public class Spinner implements Subsystem {
     //---------------- Constructor ----------------
     public Spinner(HardwareMap map) {
         sensor1 = map.get(DigitalChannel.class, "distance_1");
-        sensor2 = map.get(DigitalChannel.class, "distance_2");
+//        sensor2 = map.get(DigitalChannel.class, "distance_2");
         sensor3 = map.get(DigitalChannel.class, "distance_3");
         sensor4 = map.get(DigitalChannel.class, "distance_4");
 
         sensor1.setMode(DigitalChannel.Mode.INPUT);
-        sensor2.setMode(DigitalChannel.Mode.INPUT);
+//        sensor2.setMode(DigitalChannel.Mode.INPUT);
         sensor3.setMode(DigitalChannel.Mode.INPUT);
         sensor4.setMode(DigitalChannel.Mode.INPUT);
         // The SDK re-asks the hub for each pin's mode every 500 ms (~2 ms per sensor); see DigitalModeCache
@@ -62,13 +64,14 @@ public class Spinner implements Subsystem {
     public void setSpinnerSpinZero() { spinnerPow = 0.0; }
 
     public boolean isSensor1Broken() { return sensor1.getState(); }
-    public boolean isSensor2Broken() { return sensor2.getState(); }
+//    public boolean isSensor2Broken() { return sensor2.getState(); }
+    public boolean isSensor2Broken() { return false; } // distance_2 removed: always reads clear
     public boolean isSensor3Broken() { return sensor3.getState(); }
     public boolean isSensor4Broken() { return sensor4.getState(); }
 
     public int getBallCount() { return ballCount; }
-    public void setBallCount(int count) { this.ballCount = Math.max(0, Math.min(4, count)); }
-    public boolean isFull() { return ballCount >= 4; }
+    public void setBallCount(int count) { this.ballCount = Math.max(0, Math.min(MAX_BALLS, count)); }
+    public boolean isFull() { return ballCount >= MAX_BALLS; }
 
     public void initBallCount() {
         sensor1Timer.reset();

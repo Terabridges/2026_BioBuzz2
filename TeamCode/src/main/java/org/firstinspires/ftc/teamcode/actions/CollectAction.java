@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.actions;
 
 import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
+import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
 /** Collects to an absolute ball count. The routine can run this alongside a path. */
 public final class CollectAction implements Action {
@@ -19,8 +20,8 @@ public final class CollectAction implements Action {
     }
 
     public CollectAction(Intake intake, int targetCount, double timeoutSeconds, double fullDelaySeconds) {
-        if (targetCount < 1 || targetCount > 4 || !Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
-            throw new IllegalArgumentException("Collection needs a target of 1–4 balls and a positive, finite timeout");
+        if (targetCount < 1 || targetCount > Spinner.MAX_BALLS || !Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
+            throw new IllegalArgumentException("Collection needs a target of 1–" + Spinner.MAX_BALLS + " balls and a positive, finite timeout");
         }
         if (!Double.isFinite(fullDelaySeconds) || fullDelaySeconds < 0) {
             throw new IllegalArgumentException("Collection delay must be finite and nonnegative");

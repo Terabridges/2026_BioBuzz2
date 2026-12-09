@@ -65,6 +65,7 @@ public class IntakeSensorTest extends OpMode {
         spinner = robot.intake.spinner;
         transfer = robot.intake.transfer;
         for (int i = 0; i < 4; i++) {
+            if (i == 1) continue; // distance_2 removed from the robot
             sensors[i] = hardwareMap.get(DigitalChannel.class, SENSOR_NAMES[i]);
         }
 
@@ -146,6 +147,7 @@ public class IntakeSensorTest extends OpMode {
 
     private void readSensors() {
         for (int i = 0; i < 4; i++) {
+            if (sensors[i] == null) continue; // distance_2 removed
             raw[i] = sensors[i].getState();
             if (!firstRead && raw[i] != lastRaw[i]) changes[i]++;
             lastRaw[i] = raw[i];
@@ -185,6 +187,7 @@ public class IntakeSensorTest extends OpMode {
         joinedTelemetry.addLine("Raw true when EMPTY and false when blocked = inverted (needs !getState()).");
         joinedTelemetry.addLine("Raw never changes = wiring, power, or wrong port in the config.");
         for (int i = 0; i < 4; i++) {
+            if (sensors[i] == null) continue; // distance_2 removed
             joinedTelemetry.addData(SENSOR_NAMES[i] + " port", sensors[i].getConnectionInfo());
         }
     }
@@ -198,7 +201,7 @@ public class IntakeSensorTest extends OpMode {
         joinedTelemetry.addData("Raw count (this loop)", rawCount);
         joinedTelemetry.addData("Filtered count (Spinner)", spinner.getBallCount());
         joinedTelemetry.addData("Filtered count (test copy)", copyFilteredCount);
-        joinedTelemetry.addData("Full (>= 4)", spinner.isFull());
+        joinedTelemetry.addData("Full (>= " + Spinner.MAX_BALLS + ")", spinner.isFull());
         joinedTelemetry.addLine("RT in, LT out (trigger = power), A resets change counters");
         joinedTelemetry.addLine();
         addSensorLines();
