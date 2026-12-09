@@ -22,6 +22,7 @@ import org.firstinspires.ftc.teamcode.control.vision.VisionControl;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Shooter;
 import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
+import org.firstinspires.ftc.teamcode.utility.ControlHubReads;
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
 import org.psilynx.psikit.core.Logger;
 import org.psilynx.psikit.ftc.autolog.PsiKitAutoLog;
@@ -306,11 +307,8 @@ public class MainTeleOp extends OpMode {
     }
 
     private void bulkCachingInitialization() {
-        allHubs = hardwareMap.getAll(LynxModule.class);
-
-        for (LynxModule hub : allHubs) {
-            hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
-        }
+        // MANUAL caching, and only the Control Hub is bulk-read (nothing on the Expansion Hub is read)
+        allHubs = ControlHubReads.apply(hardwareMap);
     }
 
     private void updateBulkReads() {

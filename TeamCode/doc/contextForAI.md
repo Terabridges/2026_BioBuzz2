@@ -126,7 +126,7 @@ Pedro here is the 3.x API: `follower.pose()`, `follower.manual(...)`, `ManualDri
 | `hood` | servo | Control 5 | `Shooter` |
 | `light_left`, `light_right` | goBILDA RGB lights (servo ports) | Expansion 0, 1 | `Lights` |
 | `distance_1`, `distance_3`, `distance_4` | digital beam sensors | Control digital 0, 2, 3 | `Spinner` (`distance_2` removed 2026-12-08; `isSensor2Broken()` always false) |
-| `turret_left_analog` | analog (turret servo feedback) | Control analog 0 | `Turret` |
+| `turret_left_analog` | analog (**right** turret servo's feedback since 2026-12-08, despite the name) | Control analog 0 | `Turret` |
 | `pinpoint` | goBILDA Pinpoint | Control I2C **bus 1** | Pedro localizer |
 | `limelight` | Limelight 3A | USB | `Vision` |
 | `huskylens` | HuskyLens (I2C) | Control I2C **bus 2** (`port="0" bus="2"`); loaded with `tryGet` | `Vision` |
@@ -332,10 +332,13 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 - **`isTurretNearTarget(tolDeg)` needs both** the command **and** the real turret within `tolDeg` turret
   degrees of the target (auto shoot uses 9°). Without a working encoder it checks only the command. The real
   position comes from the previous `update()` (one loop old).
-- **Feedback encoder** (`turret_left_analog`, read in `Turret.update()`): **volts = `encOffsetV` (0.0121) +
-  `encVoltsPerPos` (3.2202) × servo position**, fit from the 2026-12-04 14:23 rlog at rest. The whole 0–1
-  range (480° of turret) is one encoder sweep with no rollover. At rest it matches the command within ~0.4°
-  (median; 90% under 0.8°). Readings jump 20–60° for single samples while moving, so the real position is the
+- **Feedback encoder** (`turret_left_analog`, read in `Turret.update()`): **volts = `encOffsetV` (−0.0288) +
+  `encVoltsPerPos` (3.2202) × left servo position**. The whole 0–1 range (480° of turret) is one encoder sweep
+  with no rollover. **Since 2026-12-08 the name is the RIGHT servo's feedback wire** on Control analog 0 (the
+  team moved it off the Expansion Hub by wiring the other servo). With the left wire's offset (0.0121, fit
+  2026-12-04: within ~0.4° median) it read ~5–7° low at rest, so autos never fired (2.5° tolerance; 19:46 and
+  19:47 "Two Tip Plus" rlogs). Offset refit from the 19:28 TeleOp + those autos at rest (left 0.43–0.78), slope
+  kept: within ~1.1°. Not yet checked outside 0.43–0.78. Readings jump 20–60° for single samples while moving, so the real position is the
   **median of the last 3 good readings**. Readings outside 0.02–3.35 V are skipped (0 V = no wire; a few
   glitches read up to 3.46 V). With no good reading for 250 ms, `isEncoderOk()` is false and everything falls
   back to the command. Panels: `Turret.useEncoder` (true), `encOffsetV`, `encVoltsPerPos`. Recalibrate if the
@@ -442,7 +445,7 @@ code, and ask before assigning empty buttons.
   doesn't change aiming; it only blocks auto shoot unless the Cell on the robot's half is the target.
 - **Auto shoot** fires when: ≥ 1 ball, the robot's-half Cell is the target, in the zone, RPM within
   `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command and encoder; **autos use
-  `autoTurretToleranceDeg`, 2.5°**, via `setAutonomousAiming`. If the turret never gets that close the shot
+  `autoTurretToleranceDeg`, 4°** (2.5 until 2026-12-08: the turret stops ~3° short moving up into place), via `setAutonomousAiming`. If the turret never gets that close the shot
   waits until `ShootAction` times out and skips). **Then it dumps every ball**
   without rechecking RPM/turret (RPM dips after each ball), until empty, out of zone, target switched, or off.
 - **Manual shot (hold Y):** turns the flywheel on and starts firing once RPM is within tolerance **and the
@@ -513,6 +516,16 @@ code, and ask before assigning empty buttons.
 - **PsiKit costs almost no loop time:** its ~9 ms per loop is mostly the bulk read (5.6 ms: Control Hub
   2.0, Expansion Hub 3.5), which is needed anyway. With it turned off the full loop was still 20–30 ms, so
   keep it on for the rlogs.
+- **Only the Control Hub is bulk-read** (`utility/ControlHubReads.apply(map)`, MainTeleOp and autos; added
+  2026-12-08, not yet checked on the robot). Every input used is on the Control Hub; the Expansion Hub has
+  only outputs (front_left, back_left, transfer, lights), so its ~3.5 ms read was wasted (2026-12-08 19:28
+  rlog: 22.6 ms median loop). It sets the Expansion Hub to OFF caching (a stray read is fresh, ~1–2 ms, not
+  stale), swaps PsiKit's private hub list for the Control Hub by reflection (PsiKit 0.2.0
+  `PsiKitWrappedIterativeOpMode.psiKitSession` / `FtcLoggingSession.allHubs`; on failure it logs a warning
+  and PsiKit reads both, as before), and has PsiKit skip encoder/velocity logging for the Expansion Hub motors
+  (so `HardwareMap/front_left/currentPos` etc. are gone from the rlogs). **Check:** no
+  `PsiKit/logTimes (us)/BulkPrefetch/addr2` in a new rlog. **If an input is moved back to the Expansion Hub,
+  it reads slowly** (OFF caching) until this is changed.
 - **TeleOp loop time** (2026-12-05 rlogs): **~16 ms standing still; 27–31 ms median (~35 Hz) while driving with
   the flywheel on**, p90 36–40, p99 50–56, max ~80. Almost all of it is hardware calls:
   - `DriveUpdate` 10–15 ms while driving: the Pinpoint I2C read is ~5.5 ms every loop (all it costs at rest;

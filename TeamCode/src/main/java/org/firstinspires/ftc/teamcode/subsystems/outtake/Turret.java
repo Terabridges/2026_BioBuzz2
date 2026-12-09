@@ -53,11 +53,16 @@ public class Turret implements Subsystem {
     private final double fullTurnPos = 360 / turretRangeDeg;
 
     //---------------- Encoder (turret_left_analog) ----------------
-    // Real turret position from the servo's feedback wire. Fit from the 2026-12-04 14:23 rlog with the turret
-    // at rest: volts = encOffsetV + encVoltsPerPos * servo position. The whole 0-1 range is one sweep of the
-    // encoder (no rollover), so one reading gives the turret angle. At rest it matches the command within ~1 deg.
+    // Real turret position from a servo's feedback wire: volts = encOffsetV + encVoltsPerPos * position, where
+    // position is the left servo's (the turret position everything else uses). The whole 0-1 range is one sweep
+    // of the encoder (no rollover), so one reading gives the turret angle.
+    // Since 2026-12-08 "turret_left_analog" is the RIGHT servo's wire, on Control Hub analog 0 (moved off the
+    // Expansion Hub). The right servo sits 0.008 below the left and its sensor reads a bit differently, so with
+    // the old left-servo offset (0.0121) the turret read ~6 deg off at rest and autos never fired (2.5 deg
+    // tolerance). Offset refit from the 2026-12-08 19:28 TeleOp and 19:46/19:47 auto rlogs at rest (left 0.43-0.78),
+    // slope kept from the 2026-12-04 fit: within ~1.1 deg of the command. Refit if a servo or the wire changes.
     public static boolean useEncoder = true; // false = on-target check uses the commanded position only
-    public static double encOffsetV = 0.0121;
+    public static double encOffsetV = -0.0288; // 0.0121 with the left servo's wire (2026-12-04)
     public static double encVoltsPerPos = 3.2202;
     // Readings outside this window are skipped: 0 V means no wire, and a few glitch samples read up to 3.46 V.
     // The reachable range (0.008-1) is 0.04-3.23 V.
