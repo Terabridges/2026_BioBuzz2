@@ -1,7 +1,6 @@
 package org.firstinspires.ftc.teamcode.actions;
 
 import com.qualcomm.robotcore.util.ElapsedTime;
-import java.util.function.BooleanSupplier;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
@@ -14,7 +13,6 @@ public final class CollectAction implements Action {
     private final ElapsedTime fullTimer = new ElapsedTime();
     private final double fullDelaySeconds;
     private final boolean pauseForFullLoad;
-    private final BooleanSupplier canFinishFullLoad;
     private boolean targetReached;
     private Result result = Result.READY;
 
@@ -23,14 +21,16 @@ public final class CollectAction implements Action {
     }
 
     public CollectAction(Intake intake, int targetCount, double timeoutSeconds, double fullDelaySeconds) {
-        this(intake, targetCount, timeoutSeconds, fullDelaySeconds, false, () -> true);
+        this(intake, targetCount, timeoutSeconds, fullDelaySeconds, false);
     }
 
-    /** Keep the intake running through the corner retry, even if three balls are already counted. */
-    public static CollectAction forGarden(Intake intake, double timeoutSeconds, double fullDelaySeconds,
-                                          BooleanSupplier canFinishFullLoad) {
-        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds,
-                false, canFinishFullLoad);
+    /**
+     * Collects until full (all three beams = 4 balls), keeping the intake running. Until 2026-12-09 it also waited
+     * for PickupMovement's corner retry to finish even when already full, because the old straddle rule couldn't
+     * be trusted to read full; now a full robot finishes at once. The retry still runs if pickup stalls first.
+     */
+    public static CollectAction forGarden(Intake intake, double timeoutSeconds, double fullDelaySeconds) {
+        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, false);
     }
 
     /**
@@ -38,11 +38,11 @@ public final class CollectAction implements Action {
      * The stop was needed while the old straddle rule undercounted with the spinner running (removed 2026-12-09).
      */
     public static CollectAction forFlower(Intake intake, double timeoutSeconds, double fullDelaySeconds) {
-        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, true, () -> true);
+        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, true);
     }
 
     private CollectAction(Intake intake, int targetCount, double timeoutSeconds, double fullDelaySeconds,
-                          boolean pauseForFullLoad, BooleanSupplier canFinishFullLoad) {
+                          boolean pauseForFullLoad) {
         if (targetCount < 1 || targetCount > Spinner.MAX_BALLS || !Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Collection needs a target of 1–" + Spinner.MAX_BALLS + " balls and a positive, finite timeout");
         }
@@ -54,7 +54,6 @@ public final class CollectAction implements Action {
         this.timeoutSeconds = timeoutSeconds;
         this.fullDelaySeconds = fullDelaySeconds;
         this.pauseForFullLoad = pauseForFullLoad;
-        this.canFinishFullLoad = canFinishFullLoad;
     }
 
     @Override public void start() {
@@ -78,10 +77,9 @@ public final class CollectAction implements Action {
 
         // Give a load that looks full at the deadline its short confirmation window.
         if (targetReached && fullTimer.seconds() < fullDelaySeconds) return;
-        boolean timedOut = timer.seconds() >= timeoutSeconds;
-        if (targetReached && countReached && (timedOut || canFinishFullLoad.getAsBoolean())) {
+        if (targetReached && countReached) {
             finish(Result.SUCCEEDED);
-        } else if (timedOut) {
+        } else if (timer.seconds() >= timeoutSeconds) {
             finish(Result.TIMED_OUT);
         }
     }

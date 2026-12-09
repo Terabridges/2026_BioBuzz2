@@ -24,7 +24,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.actions.CollectAction;
@@ -466,19 +465,17 @@ public class MechanismLifecycleTest {
         assertIntakeStopped();
     }
 
-    @Test public void gardenCollectionKeepsRunningUntilTheCornerRetryFinishes() {
+    @Test public void gardenCollectionFinishesAsSoonAsFull() {
         Intake intake = new Intake(map);
         intake.init();
-        AtomicBoolean settled = new AtomicBoolean();
-        CollectAction collect = CollectAction.forGarden(intake, 5, 0.0, settled::get);
+        CollectAction collect = CollectAction.forGarden(intake, 5, 0.0);
         collect.start();
-        intake.spinner.setBallCount(3);
+        intake.spinner.setBallCount(2);
         collect.update();
         intake.updateCommands(false);
         assertEquals(Action.Result.RUNNING, collect.result());
-        assertEquals(Intake.Mode.FULL, intake.getMode());
 
-        settled.set(true);
+        intake.spinner.setBallCount(3);
         collect.update();
         intake.updateCommands(false);
         intake.update();

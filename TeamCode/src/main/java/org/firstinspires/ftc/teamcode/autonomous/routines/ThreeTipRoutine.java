@@ -125,8 +125,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
         preloadShot = context.mechanismAction(robot -> ShootAction.preload(robot.outtake, robot.intake, () -> true, 5.0));
         shoot = context.mechanismAction(robot -> ShootAction.afterPath(robot.outtake, robot.intake, 5.0, false));
         gardenCollect = context.mechanismAction(robot ->
-                CollectAction.forGarden(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15,
-                        pickupMovement::hasSettledAfterReturn));
+                CollectAction.forGarden(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15));
         flowerCollect = context.mechanismAction(robot ->
                 CollectAction.forFlower(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15));
 

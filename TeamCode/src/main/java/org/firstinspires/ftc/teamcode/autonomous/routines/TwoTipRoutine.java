@@ -140,8 +140,7 @@ public final class TwoTipRoutine implements AutoRoutine {
         flowerCollect = context.mechanismAction(robot ->
                 CollectAction.forFlower(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15));
         gardenCollect = context.mechanismAction(robot ->
-                CollectAction.forGarden(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15,
-                        pickupMovement::hasSettledAfterReturn));
+                CollectAction.forGarden(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15));
         machine = buildMachine();
     }
 

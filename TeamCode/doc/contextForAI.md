@@ -504,7 +504,9 @@ code, and ask before assigning empty buttons.
   or `robot.update()`** — `BaseAutoOpMode` does. Mechanism steps go through
   `context.mechanismAction(robot -> ...)` so Path Test can skip them; such routines need `requiresRobot = true`.
 - Actions: `ShootAction` (spin up, wait for ready, feed a batch; ball count = done), `CollectAction` (collect to
-  a ball count), `EnableShootingAction` (aim + spin up continuously).
+  a ball count; Garden and Flower pickups finish once full = 3 beams = 4 balls. If a pickup stalls first,
+  `PickupMovement` makes one reset move (Garden: strafe 1.5 in. left; Flower: back 1 in.) and returns. Garden
+  used to wait for that move even when already full, which was dropped 2026-12-09 once the count was fixed), `EnableShootingAction` (aim + spin up continuously).
 - **Preload and standard after-path shots share a 0.5 s delay** (Panels `ShootAction.postPathDelaySeconds`).
   During spin-up, preload also waits for the flywheel to stay within `Outtake.rpmTolerance` (50 RPM) for
   `Shooter.shotSettleTimeMs` (150 ms). Leaving the RPM window restarts the settling period. The preload's
