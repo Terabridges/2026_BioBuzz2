@@ -15,7 +15,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 public final class TwoTipPaths {
     private static final double FLOWER_APPROACH_MAX_SPEED = 0.3;
     private static final double FLOWER_BACKUP_INCHES = 2.0;
-    private static final double HIVE_CHECK_BACKUP_INCHES = 14.0;
+    private static final double HIVE_CHECK_BACKUP_INCHES = 18.0;
     private static final double MAX_HIVE_CHECK_DISTANCE_FROM_SIDE_WALL = 33.0;
     private static final double HIVE_CHECK_END_WALL_SHIFT_INCHES = 3.0;
     private static final double START_SIDE_SHOT_WALL_GAP_INCHES = 3.0;
