@@ -7,24 +7,27 @@ import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
-/** A single straight retreat and return after pickup progress stalls. */
+/** A single reset move and return after pickup progress stalls. */
 final class PickupMovement {
     enum Location {
-        GARDEN(1.5, 250_000_000L),
-        FLOWER(1.0, 300_000_000L);
+        GARDEN(0, 1.5, 250_000_000L),
+        FLOWER(-1.0, 0, 300_000_000L);
 
-        final double retreatInches;
-        final long pauseNanos;
+        final double forwardInches;
+        final double leftInches;
+        final long settleNanos;
 
-        Location(double retreatInches, long pauseNanos) {
-            this.retreatInches = retreatInches;
-            this.pauseNanos = pauseNanos;
+        Location(double forwardInches, double leftInches, long settleNanos) {
+            this.forwardInches = forwardInches;
+            this.leftInches = leftInches;
+            this.settleNanos = settleNanos;
         }
     }
 
+    private static final long RETRY_DELAY_NANOS = 750_000_000L;
     private static final double MOVE_TOLERANCE_INCHES = 0.35;
     private static final long MOVE_TIMEOUT_NANOS = 400_000_000L;
-    private enum Phase { IDLE, COLLECTING, BACKING_UP, RETURNING, SETTLING, SETTLED }
+    private enum Phase { IDLE, COLLECTING, MOVING_OUT, RETURNING, SETTLING, SETTLED }
 
     private final AutoContext context;
     private final Follower follower;
@@ -32,7 +35,7 @@ final class PickupMovement {
     private Phase phase = Phase.IDLE;
     private Location location;
     private Pose pickupPose;
-    private Pose retreatPose;
+    private Pose resetPose;
     private long phaseStarted;
     private int highestCount;
 
@@ -52,8 +55,9 @@ final class PickupMovement {
             this.location = location;
             pickupPose = follower.pose();
             double heading = pickupPose.heading();
-            retreatPose = new Pose(pickupPose.x() - location.retreatInches * Math.cos(heading),
-                    pickupPose.y() - location.retreatInches * Math.sin(heading), heading);
+            resetPose = new Pose(pickupPose.x() + location.forwardInches * Math.cos(heading) - location.leftInches * Math.sin(heading),
+                    pickupPose.y() + location.forwardInches * Math.sin(heading) + location.leftInches * Math.cos(heading),
+                    heading);
             highestCount = 0;
             advanceTo(Phase.COLLECTING, nanoTime.getAsLong());
             collection.start();
@@ -79,7 +83,7 @@ final class PickupMovement {
     String activity() {
         switch (phase) {
             case COLLECTING: return "Collecting";
-            case BACKING_UP: return "Backing up";
+            case MOVING_OUT: return location == Location.GARDEN ? "Strafing left" : "Backing up";
             case RETURNING: return "Returning";
             case SETTLING: return "Settling intake";
             case SETTLED: return "Collecting after return";
@@ -95,13 +99,13 @@ final class PickupMovement {
                 if (count > highestCount || (location == Location.FLOWER && spinner.areAllBeamsBlocked())) {
                     highestCount = Math.max(count, highestCount);
                     phaseStarted = now;
-                } else if (now - phaseStarted >= location.pauseNanos) {
-                    follower.hold(retreatPose);
-                    advanceTo(Phase.BACKING_UP, now);
+                } else if (now - phaseStarted >= RETRY_DELAY_NANOS) {
+                    follower.hold(resetPose);
+                    advanceTo(Phase.MOVING_OUT, now);
                 }
                 break;
-            case BACKING_UP:
-                if (legFinished(retreatPose, now)) {
+            case MOVING_OUT:
+                if (legFinished(resetPose, now)) {
                     follower.hold(pickupPose);
                     advanceTo(Phase.RETURNING, now);
                 }
@@ -110,7 +114,7 @@ final class PickupMovement {
                 if (legFinished(pickupPose, now)) advanceTo(Phase.SETTLING, now);
                 break;
             case SETTLING:
-                if (now - phaseStarted >= location.pauseNanos) advanceTo(Phase.SETTLED, now);
+                if (now - phaseStarted >= location.settleNanos) advanceTo(Phase.SETTLED, now);
                 break;
             default:
                 break;

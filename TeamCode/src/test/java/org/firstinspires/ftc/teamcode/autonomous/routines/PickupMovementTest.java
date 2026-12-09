@@ -40,27 +40,27 @@ public class PickupMovementTest {
         when(follower.pose()).thenReturn(pickup);
     }
 
-    @Test public void gardenAttemptsOneRetreatEvenWithThreeBallsAndSettlesAtThePickupPose() {
-        Pose retreat = new Pose(8.5, 20, 0);
+    @Test public void gardenStrafesLeftOnceEvenWithThreeBallsAndSettlesAtThePickupPose() {
+        Pose retreat = new Pose(10, 21.5, 0);
         when(spinner.getBallCount()).thenReturn(3);
         assertFalse(movement.canLeave(false, collection, PickupMovement.Location.GARDEN));
         verify(collection, never()).start();
         gardenAt(0);
-        gardenAt(249);
+        gardenAt(749);
         verify(follower, never()).hold(at(retreat));
-        gardenAt(250);
+        gardenAt(750);
         verify(follower).hold(at(retreat));
 
-        gardenAt(300);
+        gardenAt(800);
         verify(follower, never()).hold(pickup);
         when(follower.pose()).thenReturn(retreat);
-        gardenAt(310);
+        gardenAt(810);
         verify(follower).hold(pickup);
         when(follower.pose()).thenReturn(pickup);
-        gardenAt(350);
-        gardenAt(599);
+        gardenAt(850);
+        gardenAt(1099);
         assertFalse(movement.hasSettledAfterReturn());
-        gardenAt(600);
+        gardenAt(1100);
         gardenAt(1500);
         assertTrue(movement.hasSettledAfterReturn());
         verify(follower, times(1)).hold(at(retreat));
@@ -75,18 +75,18 @@ public class PickupMovementTest {
         flowerAt(580);
         verify(follower, never()).hold(at(retreat));
         when(spinner.areAllBeamsBlocked()).thenReturn(false);
-        flowerAt(879);
+        flowerAt(1329);
         verify(follower, never()).hold(at(retreat));
-        flowerAt(880);
+        flowerAt(1330);
         verify(follower).hold(at(retreat));
 
         when(follower.pose()).thenReturn(new Pose(9.5, 20, 0));
-        flowerAt(1279);
+        flowerAt(1729);
         verify(follower, never()).hold(pickup);
-        flowerAt(1280);
+        flowerAt(1730);
         verify(follower).hold(pickup);
-        flowerAt(1680);
-        flowerAt(1980);
+        flowerAt(2130);
+        flowerAt(2430);
         assertTrue(movement.hasSettledAfterReturn());
     }
 
