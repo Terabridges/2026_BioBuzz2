@@ -10,12 +10,24 @@ package org.firstinspires.ftc.teamcode.autonomous.framework;
 public interface AutoRoutine {
     enum Result { READY, RUNNING, SUCCEEDED, TIMED_OUT, CANCELLED }
 
+    enum HiveCheck {
+        WAIT_FOR_HIVE, CHECK_GARDEN_HIVE, CHECK_START_SIDE_HIVE,
+        WAIT_FOR_HIVE_PRELOAD, WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN,
+        CHECK_HIVE_AFTER_SIDE_FLOWER, CHECK_HIVE_AFTER_GARDEN;
+
+        public StartSide targetSide(StartSide startSide) {
+            return this == CHECK_GARDEN_HIVE ? startSide.opposite() : startSide;
+        }
+    }
+
     void start();
     void update();
     void stop();
     Result result();
     String state();
 
+    /** Active AprilTag check for diagnostics, including any drive into its check pose. */
+    default HiveCheck hiveCheck() { return null; }
     default boolean isParking() { return false; }
 
     default boolean hasParked() { return false; }

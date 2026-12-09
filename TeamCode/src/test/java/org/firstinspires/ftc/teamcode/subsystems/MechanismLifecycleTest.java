@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.actions.CollectAction;
@@ -465,6 +466,26 @@ public class MechanismLifecycleTest {
         assertIntakeStopped();
     }
 
+    @Test public void gardenCollectionKeepsRunningUntilTheCornerRetryFinishes() {
+        Intake intake = new Intake(map);
+        intake.init();
+        AtomicBoolean settled = new AtomicBoolean();
+        CollectAction collect = CollectAction.forGarden(intake, 5, 0.0, settled::get);
+        collect.start();
+        intake.spinner.setBallCount(3);
+        collect.update();
+        intake.updateCommands(false);
+        assertEquals(Action.Result.RUNNING, collect.result());
+        assertEquals(Intake.Mode.FULL, intake.getMode());
+
+        settled.set(true);
+        collect.update();
+        intake.updateCommands(false);
+        intake.update();
+        assertEquals(Action.Result.SUCCEEDED, collect.result());
+        assertIntakeStopped();
+    }
+
     @Test public void flowerCollectionPausesForAFullLoadAndResumesIfABeamClears() throws InterruptedException {
         Intake intake = new Intake(map);
         intake.init();
@@ -475,7 +496,8 @@ public class MechanismLifecycleTest {
         blockedBeams.add("distance_3");
         blockedBeams.add("distance_4");
         for (int sample = 0; sample < 7; sample++) intake.update();
-        assertEquals(2, intake.spinner.getBallCount());
+        // One ball per blocked beam, even with the spinner running (it read 2 before the 2026-12-09 fix)
+        assertEquals(3, intake.spinner.getBallCount());
 
         collect.update();
         intake.updateCommands(false);

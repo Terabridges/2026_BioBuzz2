@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.actions;
 
 import com.qualcomm.robotcore.util.ElapsedTime;
+import java.util.function.BooleanSupplier;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
@@ -13,6 +14,7 @@ public final class CollectAction implements Action {
     private final ElapsedTime fullTimer = new ElapsedTime();
     private final double fullDelaySeconds;
     private final boolean pauseForFullLoad;
+    private final BooleanSupplier canFinishFullLoad;
     private boolean targetReached;
     private Result result = Result.READY;
 
@@ -21,7 +23,14 @@ public final class CollectAction implements Action {
     }
 
     public CollectAction(Intake intake, int targetCount, double timeoutSeconds, double fullDelaySeconds) {
-        this(intake, targetCount, timeoutSeconds, fullDelaySeconds, false);
+        this(intake, targetCount, timeoutSeconds, fullDelaySeconds, false, () -> true);
+    }
+
+    /** Keep the intake running through the corner retry, even if three balls are already counted. */
+    public static CollectAction forGarden(Intake intake, double timeoutSeconds, double fullDelaySeconds,
+                                          BooleanSupplier canFinishFullLoad) {
+        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds,
+                false, canFinishFullLoad);
     }
 
     /**
@@ -29,11 +38,11 @@ public final class CollectAction implements Action {
      * The stop was needed while the old straddle rule undercounted with the spinner running (removed 2026-12-09).
      */
     public static CollectAction forFlower(Intake intake, double timeoutSeconds, double fullDelaySeconds) {
-        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, true);
+        return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, true, () -> true);
     }
 
     private CollectAction(Intake intake, int targetCount, double timeoutSeconds, double fullDelaySeconds,
-                          boolean pauseForFullLoad) {
+                          boolean pauseForFullLoad, BooleanSupplier canFinishFullLoad) {
         if (targetCount < 1 || targetCount > Spinner.MAX_BALLS || !Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Collection needs a target of 1–" + Spinner.MAX_BALLS + " balls and a positive, finite timeout");
         }
@@ -45,6 +54,7 @@ public final class CollectAction implements Action {
         this.timeoutSeconds = timeoutSeconds;
         this.fullDelaySeconds = fullDelaySeconds;
         this.pauseForFullLoad = pauseForFullLoad;
+        this.canFinishFullLoad = canFinishFullLoad;
     }
 
     @Override public void start() {
@@ -68,9 +78,10 @@ public final class CollectAction implements Action {
 
         // Give a load that looks full at the deadline its short confirmation window.
         if (targetReached && fullTimer.seconds() < fullDelaySeconds) return;
-        if (targetReached && countReached) {
+        boolean timedOut = timer.seconds() >= timeoutSeconds;
+        if (targetReached && countReached && (timedOut || canFinishFullLoad.getAsBoolean())) {
             finish(Result.SUCCEEDED);
-        } else if (timer.seconds() >= timeoutSeconds) {
+        } else if (timedOut) {
             finish(Result.TIMED_OUT);
         }
     }

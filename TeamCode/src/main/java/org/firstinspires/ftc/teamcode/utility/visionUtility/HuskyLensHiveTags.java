@@ -13,6 +13,13 @@ public final class HuskyLensHiveTags {
         return alliance == Alliance.RED ? 9 : 13;
     }
 
+    /** Field tag number for the original training, or -1 for an unmapped learned ID. */
+    public static int officialId(int learnedId) {
+        if (learnedId >= 1 && learnedId <= 4) return learnedId + 41;
+        if (learnedId >= 5 && learnedId <= 16) return learnedId + 25;
+        return -1;
+    }
+
     public static boolean seesCell(Vision vision, Alliance alliance, StartSide side) {
         int first = firstLearnedId(alliance, side);
         for (int id = first; id < first + TAGS_PER_CELL; id++) {

@@ -29,7 +29,7 @@ import java.util.List;
  * Robot owns mechanisms; only FollowerManager updates the drivetrain follower.
  * A started competition auto offers its stopped follower to the next TeleOp.
  * Init-only runs, failed runs, and path tests never publish a handoff.
- * PATH_TEST initializes only the follower, excluding unrelated mechanism hardware.
+ * PATH_TEST initializes the follower plus any hardware explicitly used by the diagnostic.
  */
 public abstract class BaseAutoOpMode extends OpMode {
     private static final double PARK_DEADLINE_SECONDS = 27.5;
@@ -58,6 +58,9 @@ public abstract class BaseAutoOpMode extends OpMode {
 
     protected AutoContext.Mode executionMode() { return AutoContext.Mode.COMPETITION; }
     protected boolean pathTestAdvanceDown() { return false; }
+    protected void startPathTest(AutoConfig config) {}
+    protected void updatePathTest(Pose pose, AutoRoutine routine) {}
+    protected void stopPathTest() {}
 
     /** Path-only diagnostics override this to avoid initializing unrelated hardware. */
     protected boolean usesRobot() { return executionMode() != AutoContext.Mode.PATH_TEST; }
@@ -119,7 +122,9 @@ public abstract class BaseAutoOpMode extends OpMode {
             routine = createRoutine(new AutoContext(
                     config, follower, robot, executionMode(), this::pathTestAdvanceDown));
             lastLoopStartNs = 0;
+            if (executionMode() == AutoContext.Mode.PATH_TEST) startPathTest(config);
             routine.start();
+            if (executionMode() == AutoContext.Mode.PATH_TEST) updatePathTest(follower.pose(), routine);
             started = true;
         } catch (RuntimeException failure) {
             stopAfterFailure(failure);
@@ -146,6 +151,9 @@ public abstract class BaseAutoOpMode extends OpMode {
                 }
                 try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Routine")) {
                     if (routine != null && !routine.isFinished()) routine.update();
+                }
+                if (routine != null && executionMode() == AutoContext.Mode.PATH_TEST) {
+                    updatePathTest(follower.pose(), routine);
                 }
                 if (routine != null && routine.isFinished()) {
                     boolean flash = FLASH_LIGHTS_AFTER_PARK && routine.hasParked()
@@ -243,7 +251,11 @@ public abstract class BaseAutoOpMode extends OpMode {
             try {
                 stopRobot();
             } finally {
-                if (followerManager != null) followerManager.stop();
+                try {
+                    if (executionMode() == AutoContext.Mode.PATH_TEST) stopPathTest();
+                } finally {
+                    if (followerManager != null) followerManager.stop();
+                }
             }
         }
         if (started && !failed && config.allowPoseHandoff && executionMode() == AutoContext.Mode.COMPETITION) {

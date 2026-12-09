@@ -89,7 +89,7 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         telemetry.addData("Hive detection", "%s (Y to toggle)", menu.isHiveDetectionEnabled() ? "ON" : "OFF");
         if (menu.isRoutineConfirmed()) telemetry.addLine("X: cycle park spot");
         if (executionMode() == AutoContext.Mode.PATH_TEST) {
-            telemetry.addLine("Path tests skip mechanisms.");
+            telemetry.addLine("Path tests skip intake and shooting.");
         }
         if (menu.isRoutineConfirmed()) {
             AutoConfig config = menu.selectedConfig();
