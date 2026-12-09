@@ -169,7 +169,7 @@ public class OuttakeControl implements Control {
 
     private static String lightName(int ballCount) {
         if (ballCount <= 0) return "off";
-        if (ballCount >= 4) return "green";
+        if (ballCount >= Spinner.MAX_BALLS) return "green";
         return "orange";
     }
 
