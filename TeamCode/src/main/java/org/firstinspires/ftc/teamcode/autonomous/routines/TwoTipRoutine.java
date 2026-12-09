@@ -43,7 +43,8 @@ public final class TwoTipRoutine implements AutoRoutine {
         // Close Route Specific States
         TO_GARDEN("1/5 Start to Garden"),
         CHECK_GARDEN_HIVE("Check opposite-side Hive tags after Garden"),
-        DRIVE_GARDEN_TO_SHOOT("Drive Garden collection to shooting pose"),
+        SELECT_GARDEN_SHOT("Select Garden shooting pose"),
+        DRIVE_GARDEN_TO_START_SIDE_SHOT("Drive back to start-side Garden shot"),
         SHOOT_GARDEN("Shoot Garden collection"),
         CROSS_TO_REAR_FLOWER("Cross to rear Flower after Garden shot"),
         TURN_TO_FLOWER("3/5 Turn toward rear Flower"),
@@ -152,9 +153,6 @@ public final class TwoTipRoutine implements AutoRoutine {
         Follower follower = context.follower;
         Pose turnTarget = FieldPoses.forAlliance(FieldPoses.TwoTip.REAR_FLOWER_FACING_WALL, context.config.alliance);
         Pose sideFlowerLineup = TwoTipPaths.sideFlowerLineup(context.config.alliance);
-        Pose gardenHiveCheck = TwoTipPaths.sideFlowerHiveCheckPose(
-                FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, context.config.alliance),
-                context.config.alliance);
         return new StateMachineBuilder()
                 .state(State.WAIT_FOR_HIVE)
                 .transition(() -> !waitForHive || isHiveTipped
@@ -188,20 +186,18 @@ public final class TwoTipRoutine implements AutoRoutine {
                         || gardenApproach.result() == Action.Result.TIMED_OUT, gardenCollect,
                         GARDEN_WAIT_SECONDS, GARDEN_SHIMMY_INCHES), State.CHECK_GARDEN_HIVE,
                         () -> startHiveCheck(initialCell.opposite(),
-                                TwoTipPaths.gardenToHiveCheck(follower.pose(), gardenHiveCheck)))
+                                TwoTipPaths.toRearFlowerLineup(follower.pose(), context.config.alliance)))
                 .state(State.CHECK_GARDEN_HIVE)
-                .transition(() -> canLeaveHiveCheck(context.config.startSide.opposite()),
-                        State.DRIVE_GARDEN_TO_SHOOT, () -> {
-                            gardenShotOnOppositeSide = hiveCheckTagSeen || pathTest;
-                            if (gardenShotOnOppositeSide) {
-                                follower.follow(TwoTipPaths.toRearFlowerLineup(follower.pose(), context.config.alliance));
-                            } else {
-                                context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell));
-                                follower.follow(TwoTipPaths.hiveCheckToStartSideShot(
-                                        follower.pose(), context.config.startPose, context.config.alliance));
-                            }
-                        })
-                .state(State.DRIVE_GARDEN_TO_SHOOT)
+                .transition(() -> !follower.isBusy() && canLeaveHiveCheck(context.config.startSide.opposite()),
+                        State.SELECT_GARDEN_SHOT, () -> gardenShotOnOppositeSide = hiveCheckTagSeen || pathTest)
+                .state(State.SELECT_GARDEN_SHOT)
+                .transition(() -> gardenShotOnOppositeSide, State.SHOOT_GARDEN, shoot::start)
+                .transition(() -> true, State.DRIVE_GARDEN_TO_START_SIDE_SHOT, () -> {
+                    context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell));
+                    follower.follow(TwoTipPaths.rearFlowerLineupToStartSideShot(
+                            follower.pose(), context.config.startPose, context.config.alliance));
+                })
+                .state(State.DRIVE_GARDEN_TO_START_SIDE_SHOT)
                 .transition(this::canAdvanceAfterDrive, State.SHOOT_GARDEN, shoot::start)
                 .state(State.SHOOT_GARDEN)
                 .loop(shoot::update)
@@ -543,6 +539,9 @@ public final class TwoTipRoutine implements AutoRoutine {
         if (pathTest && current == State.SHOOT_SIDE_FLOWER) return "Press A to Park";
 
         if (waitingForAdvance) return "Press A to advance | Finished " + current.label;
+        if (current == State.CHECK_GARDEN_HIVE && !hiveCheckPathFinished && context.follower.isBusy()) {
+            return "Driving to opposite-side Garden shooting pose";
+        }
         if ((current == State.CHECK_START_SIDE_HIVE || current == State.CHECK_GARDEN_HIVE) && hiveCheckPathFinished) {
             return String.format("%s (%.1f / %.1fs)", current.label, hiveCheckWaitTimer.seconds(), HIVE_CHECK_WAIT_SECONDS);
         }

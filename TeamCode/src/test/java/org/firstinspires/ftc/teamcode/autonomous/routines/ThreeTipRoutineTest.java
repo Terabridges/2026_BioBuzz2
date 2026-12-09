@@ -251,7 +251,7 @@ public class ThreeTipRoutineTest {
         follower.busy = false;
         routine.update();
         Pose checkPose = follower.paths.get(1).endPose();
-        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.x() + 10, checkPose.x(), 1e-6);
+        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.x() + 14, checkPose.x(), 1e-6);
         assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.y() - 3, checkPose.y(), 1e-6);
         finishRedAudienceHiveCheck(routine, robot, sideFlowerTag, 12.0);
         assertPose(sideFlowerTag ? FieldPoses.ThreeTip.SIDE_FLOWER_TO_SHOOT : FieldPoses.TwoTip.REAR_FLOWER_LINEUP,
@@ -519,11 +519,11 @@ public class ThreeTipRoutineTest {
             assertFalse(redPaths.isEmpty());
             assertEquals(redPaths.size(), bluePaths.size());
             if (red.config.name.equals("Two Tip Plus")) {
-                assertEquals(9, redPaths.size());
-                assertEquals(26, redPaths.get(4).endPose().x(), 1e-6);
-                assertEquals(0, FieldPoses.ThreeTip.SIDE_FLOWER.distance(redPaths.get(5).endPose()), 1e-6);
-                assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(7).endPose()), 1e-6);
-                Pose park = redPaths.get(8).endPose();
+                assertEquals(8, redPaths.size());
+                assertEquals(26, redPaths.get(3).endPose().x(), 1e-6);
+                assertEquals(0, FieldPoses.ThreeTip.SIDE_FLOWER.distance(redPaths.get(4).endPose()), 1e-6);
+                assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(6).endPose()), 1e-6);
+                Pose park = redPaths.get(7).endPose();
                 assertEquals(12, park.x(), 1e-6);
                 assertEquals(106.75, park.y(), 1e-6);
             }

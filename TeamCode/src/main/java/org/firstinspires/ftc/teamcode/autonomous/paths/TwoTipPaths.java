@@ -15,10 +15,11 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 public final class TwoTipPaths {
     private static final double FLOWER_APPROACH_MAX_SPEED = 0.3;
     private static final double FLOWER_BACKUP_INCHES = 2.0;
-    private static final double HIVE_CHECK_BACKUP_INCHES = 10.0;
+    private static final double HIVE_CHECK_BACKUP_INCHES = 14.0;
     private static final double MAX_HIVE_CHECK_DISTANCE_FROM_SIDE_WALL = 33.0;
     private static final double HIVE_CHECK_END_WALL_SHIFT_INCHES = 3.0;
     private static final double START_SIDE_SHOT_WALL_GAP_INCHES = 3.0;
+    private static final Pose RED_SIDE_WALL_CONTROL = new Pose(18, FieldPoses.ThreeTip.SIDE_FLOWER.y());
 
     // --- Close Paths ---
     public final Path startToGarden;
@@ -94,17 +95,27 @@ public final class TwoTipPaths {
 
     public static Path toRearFlowerLineup(Pose start, Alliance alliance) {
         Pose end = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance);
-        Pose sideWallControl = FieldPoses.forAlliance(new Pose(18, FieldPoses.ThreeTip.SIDE_FLOWER.y()), alliance);
         // Keep the curve in the side-wall corridor until it passes the Hive frame.
-        return Paths.curve(start, sideWallControl,
+        return Paths.curve(start, FieldPoses.forAlliance(RED_SIDE_WALL_CONTROL, alliance),
                         FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance), end)
                 .linear(start, end);
     }
 
+    public static Path rearFlowerLineupToStartSideShot(Pose start, Pose autoStart, Alliance alliance) {
+        Pose end = startSideShotPose(autoStart, alliance);
+        return Paths.curve(start, FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance),
+                        FieldPoses.forAlliance(RED_SIDE_WALL_CONTROL, alliance), end)
+                .linear(start, end);
+    }
+
     public static Path hiveCheckToStartSideShot(Pose start, Pose autoStart, Alliance alliance) {
+        Pose end = startSideShotPose(autoStart, alliance);
+        return Paths.line(start, end).linear(start, end);
+    }
+
+    private static Pose startSideShotPose(Pose autoStart, Alliance alliance) {
         double wallDistance = RobotGeometry.robotHalfLength + START_SIDE_SHOT_WALL_GAP_INCHES;
         double y = alliance == Alliance.RED ? wallDistance : FieldLandmarks.FIELD_SIZE_INCHES - wallDistance;
-        Pose end = new Pose(autoStart.x(), y, autoStart.heading());
-        return Paths.line(start, end).linear(start, end);
+        return new Pose(autoStart.x(), y, autoStart.heading());
     }
 }
