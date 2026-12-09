@@ -98,7 +98,11 @@ public class Shooter implements Subsystem {
     private boolean recoveryBoostActive = false;
     // Near-target cap: within nearTargetBandRPM of the target (either side), power can't go above
     // nearTargetMaxPower. Applied last, so it also limits the recovery boost inside the band.
-    public static boolean nearTargetCapEnabled = true;
+    // Off since 2026-12-08: with p 0.0025 the PID only asks for more than 0.8 when ~130+ RPM low, so the cap
+    // only trimmed ~0.05 for a loop or two at the bottom of a dip. Recoveries in the 12-06/12-08 rlogs averaged
+    // 0.67 power, and the ~+20 RPM overshoot happens at 0.5-0.6 power, under the cap. Recovery is slow because
+    // of the weak p and the ball loading the wheel for up to ~200 ms, not the cap.
+    public static boolean nearTargetCapEnabled = false;
     public static double nearTargetBandRPM = 150;
     public static double nearTargetMaxPower = 0.8;
     private boolean nearTargetCapActive = false;
