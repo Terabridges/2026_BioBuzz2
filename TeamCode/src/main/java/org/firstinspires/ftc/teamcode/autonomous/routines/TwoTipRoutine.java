@@ -506,6 +506,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     }
 
     @Override public Result result() { return result; }
+    @Override public boolean isParking() { return machine.getState() == State.TO_PARK; }
     @Override public boolean hasParked() { return machine.getState() == State.DONE; }
 
     @SuppressLint("DefaultLocale")

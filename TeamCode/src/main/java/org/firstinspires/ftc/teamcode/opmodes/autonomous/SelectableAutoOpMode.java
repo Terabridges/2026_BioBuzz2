@@ -37,6 +37,10 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         return selectedEntry().requiresRobot;
     }
 
+    @Override protected final boolean usesParkDeadline() {
+        return executionMode() == AutoContext.Mode.COMPETITION;
+    }
+
     @Override protected final void updateSelection() {
         if (gamepad1.b && !previousB) menu.back();
         else if (gamepad1.a && !previousA) menu.enter();

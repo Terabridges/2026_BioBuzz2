@@ -16,6 +16,8 @@ public interface AutoRoutine {
     Result result();
     String state();
 
+    default boolean isParking() { return false; }
+
     default boolean hasParked() { return false; }
 
     default boolean isFinished() {
