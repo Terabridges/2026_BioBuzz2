@@ -20,20 +20,12 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.autonomous.paths.ParkPaths;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
 import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
-import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 
 /** Unified Two Tip route handling both Close (Audience) and Far (Rear) start sides. */
 public final class TwoTipRoutine implements AutoRoutine {
-    private static final double GARDEN_WAIT_SECONDS = 0.75;
-    private static final double GARDEN_SHIMMY_SECONDS = 1.5;
-    private static final double FLOWER_WAIT_SECONDS = 1.0;
-    private static final double FLOWER_SHIMMY_SECONDS = 1.25;
+    private static final double COLLECTION_TIMEOUT_SECONDS = 2.25;
     private static final double FLOWER_RECOVERY_INTAKE_SECONDS = 0.6;
-    private static final double SHIMMY_STEP_SECONDS = 0.25;
-    private static final double GARDEN_SHIMMY_SIDE_INCHES = 2.0;
-    private static final double FLOWER_SHIMMY_SIDE_INCHES = 1.0;
-    private static final double SHIMMY_EXTRA_BACKUP_INCHES = 2.0;
     private static final double RAMP_LOWER_SECONDS = 0.2;
     private static final double SIDE_FLOWER_LINEUP_TOLERANCE = 8.0;
     private static final int GARDEN_HIVE_WAIT_SECONDS = 2;
@@ -95,8 +87,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private final ElapsedTime rampTimer = new ElapsedTime();
     private final ElapsedTime hiveCheckWaitTimer = new ElapsedTime();
     private final FlowerRamp flowerRamp;
-    private Pose shimmyCenter;
-    private int lastShimmyStep;
+    private final PickupMovement pickupMovement;
     private final StateMachine machine;
     private boolean previousAdvance;
     private boolean advancePressed;
@@ -120,6 +111,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     public TwoTipRoutine(AutoContext context, boolean collectSideFlower) {
         this.context = context;
         flowerRamp = new FlowerRamp(context);
+        pickupMovement = new PickupMovement(context);
         this.waitForHive = context.config.hasHiveWait();
         this.pathTest = context.mode == AutoContext.Mode.PATH_TEST;
         this.isClose = context.config.redRouteSide() == StartSide.AUDIENCE;
@@ -146,9 +138,10 @@ public final class TwoTipRoutine implements AutoRoutine {
         sideFlowerShot = collectSideFlower ? context.mechanismAction(robot ->
                 ShootAction.afterPath(robot.outtake, robot.intake, 5.0, true)) : null;
         flowerCollect = context.mechanismAction(robot ->
-                CollectAction.forFlower(robot.intake, FLOWER_WAIT_SECONDS + FLOWER_SHIMMY_SECONDS, 0.15));
+                CollectAction.forFlower(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15));
         gardenCollect = context.mechanismAction(robot ->
-                new CollectAction(robot.intake, Spinner.MAX_BALLS, GARDEN_WAIT_SECONDS + GARDEN_SHIMMY_SECONDS, 0.15));
+                CollectAction.forGarden(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15,
+                        pickupMovement::hasSettledAfterReturn));
         machine = buildMachine();
     }
 
@@ -189,7 +182,7 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .loop(() -> { if (isClose) gardenApproach.update(); })
                 .transition(() -> isClose && canLeaveIntakePath(gardenApproach.result() == Action.Result.SUCCEEDED
                         || gardenApproach.result() == Action.Result.TIMED_OUT, gardenCollect,
-                        GARDEN_WAIT_SECONDS, GARDEN_SHIMMY_SIDE_INCHES),
+                        PickupMovement.Location.GARDEN),
                         detectHive ? State.CHECK_GARDEN_HIVE : State.CROSS_TO_GARDEN_SHOT, () -> {
                             if (detectHive) {
                                 Pose check = TwoTipPaths.gardenHiveCheckPose(
@@ -429,40 +422,11 @@ public final class TwoTipRoutine implements AutoRoutine {
         Action.Result approachResult = approach.result();
         return canLeaveIntakePath(approachResult == Action.Result.SUCCEEDED
                         || approachResult == Action.Result.TIMED_OUT,
-                flowerCollect, FLOWER_WAIT_SECONDS, FLOWER_SHIMMY_SIDE_INCHES);
+                flowerCollect, PickupMovement.Location.FLOWER);
     }
 
-    private boolean canLeaveIntakePath(boolean pathFinished, Action collect, double waitSeconds, double shimmySideInches) {
-        Follower follower = context.follower;
-        if (pathTest) return canAdvanceAfter(pathFinished);
-        if (shimmyCenter == null) {
-            if (!pathFinished) return false;
-            shimmyCenter = follower.pose();
-            collectionTimer.reset();
-            lastShimmyStep = -1;
-            collect.start();
-        }
-        collect.update();
-        if (collect.isFinished()) {
-            if (lastShimmyStep >= 0) follower.stop();
-            shimmyCenter = null;
-            return true;
-        }
-
-        double shimmyTime = collectionTimer.seconds() - waitSeconds;
-        if (shimmyTime >= 0) {
-            int step = (int) (shimmyTime / SHIMMY_STEP_SECONDS) % 4;
-            if (step != lastShimmyStep) {
-                // Back, forward to center, left, right to center in the robot's frame.
-                double forward = step == 0 ? -(shimmySideInches + SHIMMY_EXTRA_BACKUP_INCHES) : 0;
-                double left = step == 2 ? shimmySideInches : 0;
-                double h = shimmyCenter.heading();
-                follower.hold(new Pose(shimmyCenter.x() + forward * Math.cos(h) - left * Math.sin(h),
-                        shimmyCenter.y() + forward * Math.sin(h) + left * Math.cos(h), h));
-                lastShimmyStep = step;
-            }
-        }
-        return false;
+    private boolean canLeaveIntakePath(boolean pathFinished, Action collect, PickupMovement.Location location) {
+        return pathTest ? canAdvanceAfter(pathFinished) : pickupMovement.canLeave(pathFinished, collect, location);
     }
 
     private boolean canAdvanceAfterDrive() {
@@ -493,7 +457,6 @@ public final class TwoTipRoutine implements AutoRoutine {
         advancePressed = false;
         waitingForAdvance = false;
         rearFlowerRecovered = false;
-        shimmyCenter = null;
         timedOutShot = null;
         sideFlowerLineupMissed = false;
         gardenShotOnOppositeSide = false;
@@ -527,6 +490,7 @@ public final class TwoTipRoutine implements AutoRoutine {
 
     @Override public void stop() {
         machine.stop();
+        pickupMovement.stop();
         preloadShot.stop();
         shoot.stop();
         if (sideFlowerShot != null) sideFlowerShot.stop();
@@ -561,10 +525,11 @@ public final class TwoTipRoutine implements AutoRoutine {
             if (pathTest) return "Press A to skip hive wait";
             return String.format("Waiting for hive tip (%.1fs elapsed)", waitTimer.seconds());
         }
-        if (shimmyCenter != null) {
+        String pickupActivity = pickupMovement.activity();
+        if (pickupActivity != null) {
             String location = current == State.TO_GARDEN ? "Garden"
                     : current == State.APPROACH_SIDE_FLOWER ? "Side Flower" : "Rear Flower";
-            return (lastShimmyStep < 0 ? "Collecting at " : "Shimmy at ") + location;
+            return pickupActivity + " at " + location;
         }
 
         if (pathTest && current == State.SHOOT_PRELOAD) {
