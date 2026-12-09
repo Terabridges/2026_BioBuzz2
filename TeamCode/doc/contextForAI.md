@@ -258,9 +258,11 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   wraps every 65536 ticks/s (≈ 983 RPM here) at shooting speed. (Unwrapped with the position RPM it matched
   within ±12 RPM sd in the 14:23 rlog, ~±19 noise, ~25 ms behind: a fallback, not better.) A new sample is
   taken every `minSampleMs` (15) or more, timed with `BulkReadClock.getReadTimeNs(flywheelHub)`, the hub
-  found by matching the motor controller's connection info. **Sliding window:** each new sample's RPM spans at least
-  `rpmWindowMs` (50), measured from the newest earlier sample that old, not just the newest interval. Being
-  time-based, it's the same at any loop time (~3 intervals in fast loops, 2 in TeleOp). Most sample-to-sample noise is timing
+  found by matching the motor controller's connection info. **Sliding window:** each new sample's RPM spans about
+  `rpmWindowMs` (50), measured from the earlier sample whose age is closest to it, not just the newest
+  interval. Being time-based, it's about the same at any loop time (3 intervals ≈ 51 ms in ~17 ms fast
+  loops, 2 ≈ 48-56 ms in ~24-28 ms TeleOp loops). Before 2026-12-08 it used the newest sample *at least*
+  50 ms old, so a 24 ms TeleOp loop jumped to 3 intervals (~72 ms). Most sample-to-sample noise is timing
   (the recorded read time is ~0.3 ms off from when the hub latched the encoder, ≈ 50 RPM over 17 ms), so a
   longer span cuts it: ±38 → ±17 RPM sd holding ~2200 in the 2026-12-06 Shooting Loop Time Test, for ~18 ms
   more lag on a falling dip. Faster loops alone make the reading noisier, not better. 0 = the old way.
@@ -340,8 +342,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   servo horn or gear mesh is moved.
 - Logs `Turret/TargetPos`, `Turret/CommandPos`, `Turret/CommandLagDeg`, `Turret/EncoderVolts`,
   `Turret/EncoderOk`, `Turret/RealPos`, `Turret/RealErrorDeg` ((target − real) × 480); `Outtake` adds
-  `Outtake/AutoFiring`, `ManualFiring`, `TurretNearTarget`. TeleOp telemetry's `Turret` line shows the real
-  position.
+  `Outtake/AutoFiring`, `ManualFiring`, `TurretNearTarget`.
 - Assembly: [turret-servo-assembly-aligner.md](turret-servo-assembly-aligner.md). The Aligner/Verifier
   OpModes use old device names (`turretL`, `turretR`, `turretAnalog`, `floodgate`) that aren't in
   `ivy_config.xml`, so they crash on this robot until updated.
@@ -425,7 +426,11 @@ code, and ask before assigning empty buttons.
   doesn't fix heading error already built up, so press it **with X or A** in the corner. X/A alone only set
   the pose.
 - Telemetry text goes to Panels + Driver Station every 500 ms (`telemetryTextPeriodMs`; each refresh costs
-  ~8–10 ms in that loop); Panels graphs update more often. Loop sections are timed with PsiKit
+  ~8–10 ms in that loop), and nothing is sent in between (no Panels graphs). **Trimmed 2026-12-08 to what the
+  team picked:** INIT shows Alliance, the start corner/pose and where to place the robot; the match shows Loop
+  time, Distance, Target Cell, Auto Shoot status, Offsets, Alliance, "CALIBRATING IMU" (only while
+  recalibrating), Pose. Ask before adding lines back; the rlogs have the rest.
+  `IntakeControl.addTelemetry` still exists for the test OpModes. Loop sections are timed with PsiKit
   `Logger.timeMs` under `LoopTimes (ms)/...`.
 
 ### How shooting works (`Outtake.updateShooting`)
@@ -530,6 +535,17 @@ code, and ask before assigning empty buttons.
   (d-pad trim). Autos add `Auto/Routine`, `Auto/TimeS` and `LoopTimes (ms)/Follower|Routine|RobotUpdate`. (`PoseLogging`'s `Pinpoint/*`, `Localization/*` are only used by Intake Drive
   Hold Test.) Gamepads are logged as `/DriverStation/Joystick0|1/AxisValues` (6 big-endian floats: left x,
   left y, left trigger, right trigger, right x, right y — order inferred from the data) plus buttons.
+- **Per-shot log** (added 2026-12-08, untried on the robot): `Outtake.trackShots()` runs
+  `utility/shooterUtility/ShotDetector` on each new flywheel RPM sample while firing and for `shotTailMs`
+  (300) after. It's math on the RPM already measured, no hardware calls. A shot = the RPM falling more than
+  `dropRPM` (80) below the highest reading of the last `lookbackMs` (150); its **exit RPM** is that highest
+  reading (reads ~15-25 high from noise). The next shot is only found after the RPM rises `rearmRiseRPM` (30)
+  from its low, so a ball that hits while the RPM is still falling merges into the previous shot (fewer
+  shots than balls in a burst = stacking). On each shot it logs `Shot/Count` (steps by 1 per ball),
+  `Shot/BurstShot` (1 = first of that firing), `Shot/ExitRPM`, `Shot/TargetRPM`, `Shot/ExitErrorRPM`,
+  `Shot/Hood`, `Shot/DistanceIn`, `Shot/BallsLeft` (filtered count, lags), `Shot/Manual`,
+  `Shot/MsSinceFireStart`, `Shot/MsSincePrevShot` (−1 for the first). Logs only, not on telemetry.
+  *Why:* misses high and low from the same spot (2026-12-08); match these against video of which balls missed.
 - RLOG v2 format (for writing a parser): version byte 2; record type 0 = timestamp (big-endian double),
   1 = key definition (short id, short len, key, short type-len, type), 2 = value (short id, unsigned short len,
   bytes).

@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.ShooterData;
+import org.firstinspires.ftc.teamcode.utility.shooterUtility.ShotDetector;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
 import org.psilynx.psikit.core.Logger;
 
@@ -52,6 +53,17 @@ public class Outtake implements Subsystem {
     private double hoodOffset;
     private double turretOffsetDeg;
     private double lastHood = Double.NaN;
+
+    // Per-shot logging (ShotDetector): only math on the RPM already measured, no hardware calls
+    public static double shotTailMs = 300; // balls already on their way still count after feeding stops
+    private final ShotDetector shotDetector = new ShotDetector();
+    private int lastBallCount;
+    private boolean wasFiring;
+    private long lastFiringNs;
+    private long burstStartNs;
+    private long lastShotNs;
+    private int shotCount;
+    private int burstShots;
     //---------------- Constructor ----------------
     public Outtake(HardwareMap map) {
         shooter = new Shooter(map);
@@ -177,6 +189,7 @@ public class Outtake implements Subsystem {
 
     /** Update shot commands before Intake decides whether to feed this loop. */
     public void updateShooting(int ballCount) {
+        lastBallCount = ballCount;
         if (!trackingEnabled) return;
 
         aim.update(pose.get(), velocity.get());
@@ -211,6 +224,48 @@ public class Outtake implements Subsystem {
     }
 
 
+    /**
+     * Logs each ball that leaves (see ShotDetector) under Shot/..., on the loop it's found. Shot/Count steps up
+     * by one per shot, so each step in the log is a ball. A burst is one firing (an auto shoot dump or one
+     * manual Y hold). Watches while firing and for shotTailMs after, for balls already on their way.
+     */
+    private void trackShots() {
+        long now = System.nanoTime();
+        boolean firing = isFiring();
+        if (firing && !wasFiring) {
+            burstStartNs = now;
+            burstShots = 0;
+        }
+        wasFiring = firing;
+        if (firing) lastFiringNs = now;
+
+        double target = shooter.getTargetRPM();
+        if (target <= 0) {
+            shotDetector.reset();
+            return;
+        }
+        if (!shooter.hasNewRPMSample()) return;
+
+        boolean watching = firing || (lastFiringNs != 0 && now - lastFiringNs <= (long) (shotTailMs * 1_000_000.0));
+        double exitRPM = shotDetector.addSample(now, shooter.getCurrentRPM(), watching);
+        if (Double.isNaN(exitRPM)) return;
+
+        shotCount++;
+        burstShots++;
+        Logger.recordOutput("Shot/Count", shotCount);
+        Logger.recordOutput("Shot/BurstShot", burstShots); // 1 = first ball of this firing
+        Logger.recordOutput("Shot/ExitRPM", exitRPM);
+        Logger.recordOutput("Shot/TargetRPM", target);
+        Logger.recordOutput("Shot/ExitErrorRPM", exitRPM - target);
+        Logger.recordOutput("Shot/Hood", shooter.getHoodPos());
+        Logger.recordOutput("Shot/DistanceIn", aim.getDistance());
+        Logger.recordOutput("Shot/BallsLeft", lastBallCount); // the filtered count lags a few loops
+        Logger.recordOutput("Shot/Manual", manualFiring);
+        Logger.recordOutput("Shot/MsSinceFireStart", (now - burstStartNs) / 1e6);
+        Logger.recordOutput("Shot/MsSincePrevShot", burstShots > 1 ? (now - lastShotNs) / 1e6 : -1);
+        lastShotNs = now;
+    }
+
     //---------------- Interface Methods ----------------
     @Override
     public void init(){
@@ -243,6 +298,7 @@ public class Outtake implements Subsystem {
     public void update(){
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Shooter")) {
             shooter.update();
+            trackShots();
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Outtake/Turret")) {
             turret.update();

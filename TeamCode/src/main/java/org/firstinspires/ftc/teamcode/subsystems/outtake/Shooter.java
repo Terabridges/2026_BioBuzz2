@@ -62,13 +62,15 @@ public class Shooter implements Subsystem {
     public static double SHOOTER_GEAR_RATIO = 1.0;
     public static double encoderSign = 1.0; // Flips decreasing ticks to positive outward RPM
     public static double minSampleMs = 15.0; // Was 25; shorter now that the read time comes from the bulk read
-    // Sliding window: each new sample's RPM spans at least rpmWindowMs (from the newest stored point that old),
-    // not only the newest interval, and still updates on every new sample. Why: most of the sample-to-sample
+    // Sliding window: each new sample's RPM spans about rpmWindowMs (from the stored point whose age is closest
+    // to it), not only the newest interval, and still updates on every new sample. Why: most of the sample-to-sample
     // RPM noise is timing, not real speed. The recorded read time is a fraction of a ms off from when the hub
     // latched the encoder, and 0.3 ms over a 17 ms interval is ~50 RPM. Over a longer span the same error is a
     // smaller share. 2026-12-06 Shooting Loop Time Test (FAST loops, holding ~2200 RPM): one ~17 ms interval
     // ±38 RPM sd, ~50 ms ±17, and the reading follows a falling dip ~18 ms later (dips take ~120 ms to fall).
-    // Time-based so it's the same at any loop time: ~3 intervals in fast loops, 2 in TeleOp (~24-28 ms loops).
+    // Time-based so it's about the same at any loop time: 3 intervals (~51 ms) in ~17 ms fast loops, 2 (48-56 ms)
+    // in TeleOp's ~24-28 ms loops. (Until 2026-12-08 it took the newest point at least this old, so a 24 ms loop
+    // used 3 intervals, ~72 ms.)
     // 0 = newest interval only (the old way).
     public static double rpmWindowMs = 50.0;
     private static final int RPM_HISTORY = 16; // Enough for 50 ms even if minSampleMs is set low
@@ -78,6 +80,7 @@ public class Shooter implements Subsystem {
     private int newestSample = 0;
     private boolean hasLastReading = false;
     private boolean lastTimeFromBulkClock = false;
+    private boolean newSampleThisUpdate = false;
 
     private final PIDFController flywheelPID;
     public static double p = 0.0025, i = 0.0, d = 0.0, f = 0.000228;
@@ -213,6 +216,11 @@ public class Shooter implements Subsystem {
      * Returns true only on loops that got a new speed sample.
      */
     private boolean updateMeasuredRPM() {
+        newSampleThisUpdate = takeRPMSample();
+        return newSampleThisUpdate;
+    }
+
+    private boolean takeRPMSample() {
         long beforeReadNs = System.nanoTime();
         int currentPos = flywheel.getCurrentPosition();
         long afterReadNs = System.nanoTime();
@@ -237,13 +245,21 @@ public class Shooter implements Subsystem {
         if (elapsedNs <= 0 || elapsedNs < (long) (minSampleMs * 1_000_000.0)) return false;
         storeSample(currentPos, currentTimeNs);
 
-        // Measure from the newest earlier point at least rpmWindowMs old, or the oldest one kept (right after
-        // a reset, or if minSampleMs is so low that the history doesn't reach back that far)
+        // Measure from the earlier point whose age is closest to rpmWindowMs (a tie goes to the newer one), or
+        // the oldest one kept (right after a reset, or if the history doesn't reach back that far). Points
+        // older than the first one past the window are only further off, so stop there.
         long windowNs = (long) (rpmWindowMs * 1_000_000.0);
-        int from = newestSample;
+        int from = (newestSample - 1 + samplePos.length) % samplePos.length;
+        long bestDiffNs = Long.MAX_VALUE;
         for (int back = 1; back < sampleCount; back++) {
-            from = (newestSample - back + samplePos.length) % samplePos.length;
-            if (currentTimeNs - sampleTimeNs[from] >= windowNs) break;
+            int idx = (newestSample - back + samplePos.length) % samplePos.length;
+            long ageNs = currentTimeNs - sampleTimeNs[idx];
+            long diffNs = Math.abs(ageNs - windowNs);
+            if (diffNs < bestDiffNs) {
+                bestDiffNs = diffNs;
+                from = idx;
+            }
+            if (ageNs >= windowNs) break;
         }
         double deltaTicks = (currentPos - samplePos[from]) * encoderSign;
         double deltaSeconds = (currentTimeNs - sampleTimeNs[from]) / 1_000_000_000.0;
@@ -352,6 +368,11 @@ public class Shooter implements Subsystem {
         return currentRPM;
     }
 
+    /** Whether the last update() measured a new RPM (it holds the old one between samples). */
+    public boolean hasNewRPMSample() {
+        return newSampleThisUpdate;
+    }
+
     // True when the flywheel is on and within tolerance (RPM) of its target
     public boolean isAtRPM(double tolerance){
         return isShooting() && Math.abs(getTargetRPM() - currentRPM) <= tolerance;
@@ -430,6 +451,7 @@ public class Shooter implements Subsystem {
     @Override
     public void update(){
         updateCount++;
+        newSampleThisUpdate = false;
         newRPM = flywheelTargetRPM + flywheelOffset;
 
         if (useFlywheelPID) {

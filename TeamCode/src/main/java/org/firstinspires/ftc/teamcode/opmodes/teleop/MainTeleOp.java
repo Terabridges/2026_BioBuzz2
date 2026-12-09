@@ -26,7 +26,6 @@ import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
 import org.psilynx.psikit.core.Logger;
 import org.psilynx.psikit.ftc.autolog.PsiKitAutoLog;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -67,7 +66,7 @@ public class MainTeleOp extends OpMode {
     public static double startHeadingDeg = Math.toDegrees(FieldPoses.AUDIENCE_LEFT_CORNER_START.heading());
     public static double imuCalibrateSec = 0.5;
     // How often the telemetry text (Driver Station + Panels) is rebuilt and sent. Each refresh costs ~8-10 ms
-    // in that loop (2026-12-05 rlogs), so not more often than drivers can read it. Panels graphs still update.
+    // in that loop (2026-12-05 rlogs), so not more often than drivers can read it.
     public static double telemetryTextPeriodMs = 500;
 
     private Robot robot;
@@ -80,7 +79,6 @@ public class MainTeleOp extends OpMode {
 
     private JoinedTelemetry joinedTelemetry;
     private TelemetryManager panelsTelemetry;
-    private final List<String> panelsText = new ArrayList<>();
     private Long previousPanelsIntervalMs;
     private long lastTelemetry;
     private long lastLoopStartNs;
@@ -142,9 +140,6 @@ public class MainTeleOp extends OpMode {
 
     private void addInitTelemetry() {
         telemetry.addData("Alliance", "%s (gamepad 2 Start to switch)", alliance);
-        drive.addTelemetry(telemetry);
-        telemetry.addData("Rates", USE_RATES);
-        telemetry.addData("Field Centric", START_FIELD_CENTRIC);
         if (useAutoStartPose()) {
             telemetry.addData("Start pose", "From autonomous (gamepad 2 X = close, A = far to override)");
         } else {
@@ -172,7 +167,6 @@ public class MainTeleOp extends OpMode {
         driveControl.setFieldCentricFlipped(alliance == Alliance.BLUE);
         previousPanelsIntervalMs = panelsTelemetry.getUpdateInterval();
         panelsTelemetry.setUpdateInterval(50);
-        panelsText.clear();
         lastTelemetry = System.nanoTime();
         lastLoopStartNs = 0;
     }
@@ -217,36 +211,23 @@ public class MainTeleOp extends OpMode {
     private void updateTelemetry(long now, long previousLoopStartNs) {
         if (!panelsTelemetry.getShouldUpdateLines()) return;
 
-        Shooter shooter = robot.outtake.shooter;
-        boolean refreshText = now - lastTelemetry >= (long) (telemetryTextPeriodMs * 1_000_000.0);
-        if (refreshText) {
-            if (previousLoopStartNs != 0) {
-                joinedTelemetry.addData("Loop time (ms)", "%.2f", (now - previousLoopStartNs) / 1_000_000.0);
-            }
-            outtakeControl.addTelemetry(joinedTelemetry);
-            Logger.recordOutput("Target RPM", shooter.getTargetRPM());
-            Logger.recordOutput("Current RPM", shooter.getCurrentRPM());
-            Pose pose = drive.follower().pose();
-            joinedTelemetry.addData("Alliance", alliance);
-            if (isCalibratingImu(now)) joinedTelemetry.addLine("CALIBRATING IMU: hold still");
-            joinedTelemetry.addData("Pose", "(%.1f, %.1f) %.1f deg",
-                    pose.x(), pose.y(), Math.toDegrees(pose.heading()));
-            addVelocityTelemetry(pose);
+        // Text only (no Panels graphs since 2026-12-08), so nothing is sent between refreshes
+        if (now - lastTelemetry < (long) (telemetryTextPeriodMs * 1_000_000.0)) return;
 
-            intakeControl.addTelemetry(joinedTelemetry);
-            panelsText.clear();
-            panelsText.addAll(panelsTelemetry.getLines());
-            lastTelemetry = now;
-        } else {
-            // Each graph update is a telemetry packet. Keep the latest text in it.
-            panelsTelemetry.getLines().addAll(panelsText);
+        Shooter shooter = robot.outtake.shooter;
+        if (previousLoopStartNs != 0) {
+            joinedTelemetry.addData("Loop time (ms)", "%.2f", (now - previousLoopStartNs) / 1_000_000.0);
         }
-        panelsTelemetry.addData("Target RPM", shooter.getTargetRPM());
-        panelsTelemetry.addData("Measured RPM", shooter.getCurrentRPM());
-        panelsTelemetry.addData("Raw RPM", shooter.getCurrentRPM());
-        panelsTelemetry.addData("Flywheel Power", shooter.getCurrentPower());
-        if (refreshText) joinedTelemetry.update();
-        else panelsTelemetry.update();
+        outtakeControl.addTelemetry(joinedTelemetry);
+        Logger.recordOutput("Target RPM", shooter.getTargetRPM());
+        Logger.recordOutput("Current RPM", shooter.getCurrentRPM());
+        Pose pose = drive.follower().pose();
+        joinedTelemetry.addData("Alliance", alliance);
+        if (isCalibratingImu(now)) joinedTelemetry.addLine("CALIBRATING IMU: hold still");
+        joinedTelemetry.addData("Pose", "(%.1f, %.1f) %.1f deg",
+                pose.x(), pose.y(), Math.toDegrees(pose.heading()));
+        joinedTelemetry.update();
+        lastTelemetry = now;
     }
 
     @Override public void stop() {
@@ -273,19 +254,6 @@ public class MainTeleOp extends OpMode {
         Logger.recordOutput("Robot/Vy", velocity.vy);
         Logger.recordOutput("Robot/Speed", Math.hypot(velocity.vx, velocity.vy));
         Logger.recordOutput("Robot/TurnRateDeg", Math.toDegrees(velocity.omega));
-    }
-
-    private void addVelocityTelemetry(Pose pose) {
-        Velocity velocity = drive.follower().velocity();
-        double speed = Math.hypot(velocity.vx, velocity.vy);
-        joinedTelemetry.addData("Velocity x / y", "%+.1f / %+.1f in/s", velocity.vx, velocity.vy);
-        joinedTelemetry.addData("Speed", "%.2f in/s", speed);
-        if (speed > 5) {
-            joinedTelemetry.addData("Travel dir / heading", "%.0f / %.0f deg",
-                    Math.toDegrees(Math.atan2(velocity.vy, velocity.vx)), Math.toDegrees(pose.heading()));
-        } else {
-            joinedTelemetry.addData("Travel dir / heading", "(too slow) / %.0f deg", Math.toDegrees(pose.heading()));
-        }
     }
 
     private void switchAlliance() {
