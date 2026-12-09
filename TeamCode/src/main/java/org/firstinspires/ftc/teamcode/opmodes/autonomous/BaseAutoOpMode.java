@@ -15,6 +15,7 @@ import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
 import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
+import org.firstinspires.ftc.teamcode.utility.ControlHubReads;
 import org.psilynx.psikit.core.Logger;
 
 import java.util.List;
@@ -75,9 +76,9 @@ public abstract class BaseAutoOpMode extends OpMode {
         routine = null;
         FollowerManager.clearHandoff();
         resetSelection();
-        // One bulk read per hub per loop (BulkReadClock.update) instead of one hub command per sensor read
-        hubs = hardwareMap.getAll(LynxModule.class);
-        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+        // One bulk read per loop (BulkReadClock.update) instead of one hub command per sensor read, and only
+        // of the Control Hub: nothing on the Expansion Hub is read (ControlHubReads)
+        hubs = ControlHubReads.apply(hardwareMap);
         follower = createFollower();
         followerManager = new FollowerManager(hardwareMap, follower);
         config = selectedConfig();

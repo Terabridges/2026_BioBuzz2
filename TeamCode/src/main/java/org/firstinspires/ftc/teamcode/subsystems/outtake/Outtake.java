@@ -28,7 +28,9 @@ public class Outtake implements Subsystem {
     // Autonomous fires only when the real turret is this close (setAutonomousAiming). 9 let far-Cell auto shots
     // start ~3° left while the turret was still catching up (2026-12-06 auto rlog). The encoder reads within
     // ~1-1.5° of the command at rest, so much tighter could stall a shot until ShootAction times out.
-    public static double autoTurretToleranceDeg = 2.5;
+    // 2.5 until 2026-12-08: with the right servo's encoder the turret stops ~3° short when it moves up into
+    // place (~0.5-1° past moving down), so at 2.5 the 20:08 auto never fired from its second spot.
+    public static double autoTurretToleranceDeg = 4;
     // Manual shots (gamepad 1 Y) only refuse to start when the turret is way off, e.g. mid-rollover (one manual
     // shot in the 2026-12-04 logs fired 190 deg off). Looser than auto so a manual shot almost always fires.
     // Uses the encoder's real position when it works.

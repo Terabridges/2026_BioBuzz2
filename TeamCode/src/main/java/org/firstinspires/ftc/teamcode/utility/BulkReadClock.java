@@ -26,8 +26,8 @@ import java.util.List;
  *
  * Call update(hubs) once at the top of each loop, instead of clearBulkCache().
  * - PsiKit logging (@PsiKitAutoLog): before loop() runs, PsiKit sets its cycle timestamp, clears the
- *   cache, and bulk-reads every hub in hardwareMap.getAll() order (Control Hub first, then Expansion Hub,
- *   seen in the 2026-12-06 14:23 rlog). Reading again here would cost a second bulk read (~6 ms) and give
+ *   cache, and bulk-reads its hubs in hardwareMap.getAll() order (Control Hub first; since 2026-12-08
+ *   ControlHubReads limits it to the Control Hub in MainTeleOp and the autos). Reading again here would cost a second bulk read (~6 ms) and give
  *   user code different values than the log, so every hub gets PsiKit's cycle timestamp. That is right
  *   before the first hub's read; later hubs start ~2 ms after it.
  * - No PsiKit: this clears and reads each hub itself and records the time right before each one.
