@@ -41,7 +41,8 @@ with the back toward the end wall and a one-inch gap from both walls.
 
 After START, drive with gamepad 1 and hold LB for half-speed translation.
 Choose the Cell you are testing with gamepad 2 X/B for Red/Blue and D-pad
-down/up for Audience/Rear. Tip that Cell up, stop at a point, and press
+down/up for Audience/Rear. The turret tracks that Cell while driving.
+Tip that Cell up, stop at a point, wait for **Turret: Locked**, and press
 gamepad 1 A to sample for one second. Try different positions and headings.
 The tester saves stationary points including successful reads with zero
 matching tags, so you can mark the boundary of the useful range.

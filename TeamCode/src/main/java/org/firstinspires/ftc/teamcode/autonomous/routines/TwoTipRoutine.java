@@ -19,6 +19,7 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.ParkPaths;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
 import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
+import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 
 /** Unified Two Tip route handling both Close (Audience) and Far (Rear) start sides. */
 public final class TwoTipRoutine implements AutoRoutine {
@@ -26,12 +27,13 @@ public final class TwoTipRoutine implements AutoRoutine {
     private static final double GARDEN_SHIMMY_SECONDS = 1.5;
     private static final double FLOWER_WAIT_SECONDS = 1.0;
     private static final double FLOWER_SHIMMY_SECONDS = 1.25;
-    private static final double REAR_FLOWER_RECOVERY_INTAKE_SECONDS = 0.6;
+    private static final double FLOWER_RECOVERY_INTAKE_SECONDS = 0.6;
     private static final double SHIMMY_STEP_SECONDS = 0.25;
     private static final double GARDEN_SHIMMY_INCHES = 2.0;
     private static final double FLOWER_SHIMMY_INCHES = 1.0;
     private static final double RAMP_LOWER_SECONDS = 0.2;
     private static final double SIDE_FLOWER_LINEUP_TOLERANCE = 8.0;
+    private static final double START_SIDE_HIVE_WAIT_SECONDS = 2.5;
 
     private enum State {
         WAIT_FOR_HIVE("Waiting for hive tip"),
@@ -53,6 +55,10 @@ public final class TwoTipRoutine implements AutoRoutine {
         TO_SIDE_FLOWER("Drive to side Flower lineup"),
         LOWER_SIDE_RAMP("Lower ramp for side Flower"),
         APPROACH_SIDE_FLOWER("Approach side Flower and collect"),
+        CHECK_SIDE_FLOWER_LOAD("Check side Flower load"),
+        BACK_UP_FROM_SIDE_FLOWER("Back up from side Flower"),
+        COLLECT_AFTER_SIDE_FLOWER_BACKUP("Keep intaking after side Flower backup"),
+        CHECK_START_SIDE_HIVE("Check starting-side Hive tags"),
         RETURN_FROM_SIDE_FLOWER("Return to Hive shooting pose"),
         SHOOT_SIDE_FLOWER("Shoot side Flower collection"),
         TO_PARK("Drive to Park"),
@@ -80,6 +86,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private final ElapsedTime collectionTimer = new ElapsedTime();
     private final ElapsedTime waitTimer = new ElapsedTime();
     private final ElapsedTime rampTimer = new ElapsedTime();
+    private final ElapsedTime startSideHiveWaitTimer = new ElapsedTime();
     private final FlowerRamp flowerRamp;
     private Pose shimmyCenter;
     private int lastShimmyStep;
@@ -91,6 +98,9 @@ public final class TwoTipRoutine implements AutoRoutine {
     private State timedOutShot;
     private boolean sideFlowerLineupMissed;
     private double sideFlowerLineupError;
+    private Pose sideFlowerHiveCheckTarget;
+    private boolean startSideHiveTagSeen;
+    private boolean hiveCheckPathFinished;
     private Result result = Result.READY;
 
     private boolean isHiveTipped = false;
@@ -201,8 +211,7 @@ public final class TwoTipRoutine implements AutoRoutine {
                             }
                         })
                 .state(State.CHECK_REAR_FLOWER_LOAD)
-                .transition(() -> flowerCollect.result() == Action.Result.TIMED_OUT
-                                && context.testMechanism(robot -> !robot.intake.spinner.isFull()),
+                .transition(this::needsFlowerRecovery,
                         State.BACK_UP_FOR_REAR_FLOWER_SHOT,
                         () -> follower.follow(TwoTipPaths.backUpForFlowerShot(follower.pose())))
                 .transition(() -> true, State.SHOOT_FLOWER, this::startRearFlowerShot)
@@ -210,7 +219,7 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .transition(this::canAdvanceAfterDrive, State.COLLECT_AFTER_REAR_FLOWER_BACKUP,
                         collectionTimer::reset)
                 .state(State.COLLECT_AFTER_REAR_FLOWER_BACKUP)
-                .transition(() -> collectionTimer.seconds() >= REAR_FLOWER_RECOVERY_INTAKE_SECONDS,
+                .transition(this::flowerRecoveryIntakeDone,
                         State.SHOOT_FLOWER, () -> {
                             rearFlowerRecovered = true;
                             startRearFlowerShot();
@@ -246,15 +255,40 @@ public final class TwoTipRoutine implements AutoRoutine {
                 })
                 .state(State.APPROACH_SIDE_FLOWER)
                 .loop(() -> sideFlowerApproach.update())
-                .transition(() -> canFinishFlowerGrab(sideFlowerApproach), State.RETURN_FROM_SIDE_FLOWER,
+                .transition(() -> canFinishFlowerGrab(sideFlowerApproach), State.CHECK_SIDE_FLOWER_LOAD,
                         () -> {
+                            sideFlowerHiveCheckTarget = TwoTipPaths.sideFlowerHiveCheckPose(
+                                    follower.pose(), context.config.alliance);
                             if (flowerCollect.result() == Action.Result.TIMED_OUT) {
                                 context.runMechanism(robot -> robot.intake.collect());
                             }
-                            flowerRamp.scheduleRaise();
-                            follower.follow(TwoTipPaths.sideFlowerToFarShot(
-                                    follower.pose(), context.config.alliance));
                         })
+                .state(State.CHECK_SIDE_FLOWER_LOAD)
+                .transition(this::needsFlowerRecovery, State.BACK_UP_FROM_SIDE_FLOWER, () -> {
+                    flowerRamp.scheduleRaise();
+                    follower.follow(TwoTipPaths.backUpForFlowerShot(follower.pose()));
+                })
+                .transition(() -> true, State.CHECK_START_SIDE_HIVE, () -> {
+                    flowerRamp.scheduleRaise();
+                    startSideFlowerHiveCheck();
+                })
+                .state(State.BACK_UP_FROM_SIDE_FLOWER)
+                .transition(this::canAdvanceAfterDrive, State.COLLECT_AFTER_SIDE_FLOWER_BACKUP,
+                        collectionTimer::reset)
+                .state(State.COLLECT_AFTER_SIDE_FLOWER_BACKUP)
+                .transition(this::flowerRecoveryIntakeDone, State.CHECK_START_SIDE_HIVE,
+                        this::startSideFlowerHiveCheck)
+                .state(State.CHECK_START_SIDE_HIVE)
+                .transition(this::canLeaveStartSideHiveCheck, State.RETURN_FROM_SIDE_FLOWER, () -> {
+                    if (startSideHiveTagSeen) {
+                        follower.follow(TwoTipPaths.hiveCheckToStartSideShot(
+                                follower.pose(), context.config.startPose, context.config.alliance));
+                    } else {
+                        context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell.opposite()));
+                        follower.follow(TwoTipPaths.hiveCheckToFarShot(
+                                follower.pose(), context.config.alliance));
+                    }
+                })
                 .state(State.RETURN_FROM_SIDE_FLOWER)
                 .transition(this::canAdvanceAfterDrive, State.SHOOT_SIDE_FLOWER, () -> {
                     context.runMechanism(robot -> robot.intake.stopCollecting());
@@ -294,6 +328,37 @@ public final class TwoTipRoutine implements AutoRoutine {
     }
 
     private boolean rampReady() { return pathTest || rampTimer.seconds() >= RAMP_LOWER_SECONDS; }
+
+    private boolean needsFlowerRecovery() {
+        return flowerCollect.result() == Action.Result.TIMED_OUT
+                && context.testMechanism(robot -> !robot.intake.spinner.isFull());
+    }
+
+    private boolean flowerRecoveryIntakeDone() {
+        return collectionTimer.seconds() >= FLOWER_RECOVERY_INTAKE_SECONDS;
+    }
+
+    private void startSideFlowerHiveCheck() {
+        context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell));
+        context.follower.follow(TwoTipPaths.sideFlowerToHiveCheck(
+                context.follower.pose(), sideFlowerHiveCheckTarget));
+    }
+
+    private boolean canLeaveStartSideHiveCheck() {
+        // Path Test exercises the no-tag return and steps through both drives with A.
+        if (pathTest) return canAdvanceAfterDrive();
+        if (!startSideHiveTagSeen) {
+            startSideHiveTagSeen = context.testMechanism(robot -> HuskyLensHiveTags.seesCell(
+                    robot.vision, context.config.alliance, context.config.startSide));
+        }
+
+        if (context.follower.isBusy()) return false;
+        if (!hiveCheckPathFinished) {
+            hiveCheckPathFinished = true;
+            startSideHiveWaitTimer.reset();
+        }
+        return startSideHiveTagSeen || startSideHiveWaitTimer.seconds() >= START_SIDE_HIVE_WAIT_SECONDS;
+    }
 
     private boolean canFinishFlowerGrab(StallProtectedPathAction approach) {
         // Wall contact can end the drive early. Keep collecting from the actual stopped pose.
@@ -367,6 +432,8 @@ public final class TwoTipRoutine implements AutoRoutine {
         shimmyCenter = null;
         timedOutShot = null;
         sideFlowerLineupMissed = false;
+        startSideHiveTagSeen = false;
+        hiveCheckPathFinished = false;
         result = Result.RUNNING;
 
         flowerRamp.raise();
@@ -445,6 +512,12 @@ public final class TwoTipRoutine implements AutoRoutine {
         if (pathTest && current == State.SHOOT_SIDE_FLOWER) return "Press A to Park";
 
         if (waitingForAdvance) return "Press A to advance | Finished " + current.label;
+        if (current == State.CHECK_START_SIDE_HIVE && hiveCheckPathFinished) {
+            return String.format("Waiting for starting-side Hive tag (%.1fs elapsed)", startSideHiveWaitTimer.seconds());
+        }
+        if (current == State.RETURN_FROM_SIDE_FLOWER || current == State.SHOOT_SIDE_FLOWER) {
+            return current.label + (startSideHiveTagSeen ? " | Starting-side Hive tag seen" : " | No starting-side Hive tag");
+        }
         return "Running " + current.label;
     }
 }

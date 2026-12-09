@@ -105,6 +105,12 @@ public class TurretAim {
         update(pose.x(), pose.y(), pose.heading(), velocity.vx, velocity.vy);
     }
 
+    /** Points directly at the selected Cell for camera tracking. */
+    public void updateForFixedCell(Pose pose, Cell targetCell) {
+        cell = targetCell;
+        updateAim(pose.x(), pose.y(), pose.heading(), 0, 0, false);
+    }
+
     /** Aims as if the robot were still (no lead). */
     public void update(double x, double y, double heading) {
         update(x, y, heading, 0, 0);
@@ -119,7 +125,10 @@ public class TurretAim {
      */
     public void update(double x, double y, double heading, double vx, double vy) {
         updateCell(y);
+        updateAim(x, y, heading, vx, vy, true);
+    }
 
+    private void updateAim(double x, double y, double heading, double vx, double vy, boolean compensateShot) {
         // The robot spins around its center but the turret is off-center, so its field position
         // moves around the robot as it turns. Rotate the offset by the heading to find it.
         double cos = Math.cos(heading);
@@ -134,7 +143,7 @@ public class TurretAim {
             targetX = FieldLandmarks.FIELD_SIZE_INCHES - targetX;
         }
 
-        if (targetShiftEnabled) {
+        if (compensateShot && targetShiftEnabled) {
             double lateralOffset = targetX - turretX;
 
             // Calculate the straight-line depth from the turret to the target plane
@@ -158,7 +167,7 @@ public class TurretAim {
         }
 
         realDistance = Math.hypot(targetX - turretX, targetY - turretY);
-        updateLead(vx, vy);
+        updateLead(vx, vy, compensateShot);
 
         double dx = aimX - turretX;
         double dy = aimY - turretY;
@@ -173,11 +182,11 @@ public class TurretAim {
 
     // Picks the aim point. Uses the robot center's velocity for the turret: the pivot is only 0.75 in. off
     // center, so the extra speed it gets from the robot turning is too small to matter
-    private void updateLead(double vx, double vy) {
+    private void updateLead(double vx, double vy, boolean compensateShot) {
         aimX = targetX;
         aimY = targetY;
         flightTime = 0;
-        leading = leadEnabled && leadAllowed && Math.hypot(vx, vy) > leadMinSpeed;
+        leading = compensateShot && leadEnabled && leadAllowed && Math.hypot(vx, vy) > leadMinSpeed;
         if (!leading) return;
 
         double aimDistance = realDistance;

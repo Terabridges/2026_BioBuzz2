@@ -58,4 +58,29 @@ public final class ThreeTipPaths {
         farSideFlowerToShoot = Paths.line(point.apply(ThreeTip.FAR_SIDE_FLOWER), point.apply(ThreeTip.FAR_SIDE_FLOWER_TO_SHOOT))
                 .constant(point.apply(ThreeTip.FAR_SIDE_FLOWER_TO_SHOOT));
     }
+
+    public static Path redAudienceStartToSideFlower(Pose start) {
+        Pose end = ThreeTip.SIDE_FLOWER;
+        return Paths.curve(start, ThreeTip.GARDEN_TO_SIDE_FLOWER_CONTROL, end)
+                .heading(Interpolator.piecewise()
+                        .until(0.6385, Interpolator.linear(start, start))
+                        .until(0.8183, Interpolator.linear(start, end))
+                        .until(1.0, Interpolator.linear(end, end)));
+    }
+
+    public static Path redAudienceHiveCheckToSideFlowerShot(Pose start) {
+        Pose end = ThreeTip.SIDE_FLOWER_TO_SHOOT;
+        return Paths.line(start, end).linear(start, end);
+    }
+
+    public static Path redAudienceGardenToHiveCheck(Pose start, Pose end) {
+        return Paths.line(start, end).linear(start, end);
+    }
+
+    public static Path redAudienceShotToGarden(Pose start, boolean fromOppositeSide) {
+        Pose end = ThreeTip.GARDEN;
+        if (!fromOppositeSide) return Paths.line(start, end).linear(start, end);
+        // Stay near the side wall as the route passes the Hive frame.
+        return Paths.curve(start, new Pose(18, 102), new Pose(20, 29), end).linear(start, end);
+    }
 }

@@ -12,6 +12,7 @@ import com.pedropathing.drivetrain.Drivetrain;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import com.qualcomm.robotcore.util.ElapsedTime;
 import com.sfdev.assembly.state.StateMachine;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -25,13 +26,18 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
 import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
+import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
+import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
+import org.firstinspires.ftc.teamcode.config.RobotGeometry;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Ramp;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
+import org.firstinspires.ftc.teamcode.subsystems.vision.Vision;
+import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
 import org.junit.Test;
 
 public class TwoTipRoutineTest {
@@ -117,9 +123,19 @@ public class TwoTipRoutineTest {
         assertTrue(routine.state().contains("Press A to advance"));
 
         updateWithButton(routine, true);
+        routine.update();
         assertEquals(6, follower.paths.size());
-        Path returnPath = follower.paths.get(5);
-        assertEquals(0, contact.distance(returnPath.get(0)), 1e-6);
+        Path checkPath = follower.paths.get(5);
+        assertEquals(0, contact.distance(checkPath.get(0)), 1e-6);
+        assertEquals(contact.x() + 8, checkPath.endPose().x(), 1e-6);
+        assertEquals(contact.y() - 3, checkPath.endPose().y(), 1e-6);
+
+        follower.busy = false;
+        updateWithButton(routine, false);
+        updateWithButton(routine, true);
+        assertEquals(7, follower.paths.size());
+        Path returnPath = follower.paths.get(6);
+        assertEquals(0, checkPath.endPose().distance(returnPath.get(0)), 1e-6);
         assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(returnPath.endPose()), 1e-6);
     }
 
@@ -202,7 +218,7 @@ public class TwoTipRoutineTest {
         }
     }
 
-    @Test public void twoTipPlusKeepsCollectingOnTheReturnAfterASideFlowerTimeout() throws Exception {
+    @Test public void twoTipPlusBacksUpAndKeepsCollectingAfterASideFlowerTimeout() throws Exception {
         Robot robot = mockRobot();
         TwoTipRoutine routine = createCompetitionRoutineAt(robot, entry.config, true, "TO_SIDE_FLOWER");
         follower.pose = FieldPoses.TwoTip.REAR_FLOWER_INTAKE;
@@ -224,10 +240,15 @@ public class TwoTipRoutineTest {
         assertEquals(12.8843, follower.paths.get(1).endPose().x(), 1e-6);
 
         finishFlowerCollection(routine, Action.Result.TIMED_OUT);
+        Pose intakeStop = follower.pose;
         follower.busy = false;
+        routine.update();
         routine.update();
         assertEquals(3, follower.paths.size());
         assertTrue(follower.busy);
+        Pose backup = follower.paths.get(2).endPose();
+        assertEquals(intakeStop.x() + 2, backup.x(), 1e-6);
+        assertEquals(intakeStop.y(), backup.y(), 1e-6);
         verify(robot.intake, times(3)).collect();
         verify(robot.intake, never()).stopCollecting();
         verify(robot.intake.ramp).setRampUp();
@@ -239,7 +260,109 @@ public class TwoTipRoutineTest {
 
         follower.busy = false;
         routine.update();
+        assertTrue(routine.state().contains("Keep intaking after side Flower backup"));
+        assertEquals(3, follower.paths.size());
+        Thread.sleep(650);
+        routine.update();
+        assertEquals(4, follower.paths.size());
+        Path checkPath = follower.paths.get(3);
+        assertEquals(0, backup.distance(checkPath.get(0)), 1e-6);
+        assertEquals(intakeStop.x() + 8, checkPath.endPose().x(), 1e-6);
+        assertEquals(intakeStop.y() - 3, checkPath.endPose().y(), 1e-6);
+
+        ElapsedTime hiveTimer = mock(ElapsedTime.class);
+        replaceHiveWaitTimer(routine, hiveTimer);
+        follower.busy = false;
+        routine.update();
+        verify(hiveTimer).reset();
+        verify(robot.intake, never()).stopCollecting();
+        assertEquals(4, follower.paths.size());
+        when(hiveTimer.seconds()).thenReturn(2.49);
+        routine.update();
+        assertEquals(4, follower.paths.size());
+        when(hiveTimer.seconds()).thenReturn(2.5);
+        routine.update();
+        assertEquals(5, follower.paths.size());
+        assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(follower.paths.get(4).endPose()), 1e-6);
+        verify(robot.outtake).setTargetCell(TurretAim.Cell.FAR);
+        follower.busy = false;
+        routine.update();
         verify(robot.intake).stopCollecting();
+    }
+
+    @Test public void twoTipPlusLatchesOnlyStartingSideTagsWhileDriving() throws Exception {
+        for (AutoCatalog.Entry route : AutoCatalog.ENTRIES) {
+            if (!route.config.name.equals("Two Tip Plus")) continue;
+            boolean red = route.config.alliance == Alliance.RED;
+            Robot robot = mockRobot();
+            TwoTipRoutine routine = createCompetitionRoutineAt(robot, route.config, true, "APPROACH_SIDE_FLOWER");
+            StallProtectedPathAction approach = mock(StallProtectedPathAction.class);
+            when(approach.result()).thenReturn(Action.Result.SUCCEEDED);
+            Field field = TwoTipRoutine.class.getDeclaredField("sideFlowerApproach");
+            field.setAccessible(true);
+            field.set(routine, approach);
+            finishFlowerCollection(routine, Action.Result.SUCCEEDED);
+            follower.pose = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, route.config.alliance);
+            follower.paths.clear();
+            routine.update();
+            routine.update();
+            TurretAim.Cell cell = red ? TurretAim.Cell.CLOSE : TurretAim.Cell.FAR;
+            verify(robot.outtake).setTargetCell(cell);
+
+            ElapsedTime hiveTimer = mock(ElapsedTime.class);
+            replaceHiveWaitTimer(routine, hiveTimer);
+            int otherCellId = red ? 5 : 13;
+            when(robot.vision.hasHuskyLensTag(otherCellId)).thenReturn(true);
+            routine.update();
+            verify(robot.vision, never()).hasHuskyLensTag(otherCellId);
+            verify(hiveTimer, never()).reset();
+
+            int matchingId = red ? 12 : 4;
+            when(robot.vision.hasHuskyLensTag(matchingId)).thenReturn(true);
+            routine.update();
+            assertEquals(1, follower.paths.size());
+            when(robot.vision.hasHuskyLensTag(matchingId)).thenReturn(false);
+            follower.busy = false;
+            routine.update();
+
+            assertEquals(2, follower.paths.size());
+            Path returnPath = follower.paths.get(1);
+            assertEquals(0, follower.paths.get(0).endPose().distance(returnPath.get(0)), 1e-6);
+            Pose end = returnPath.endPose();
+            assertEquals(route.config.startPose.x(), end.x(), 1e-6);
+            double wallDistance = red ? end.y() : FieldLandmarks.FIELD_SIZE_INCHES - end.y();
+            assertEquals(3.0, wallDistance - RobotGeometry.robotHalfLength, 1e-6);
+            assertEquals(route.config.startPose.heading(), end.heading(), 1e-6);
+            verify(robot.outtake, never()).setTargetCell(cell.opposite());
+        }
+    }
+
+    @Test public void twoTipPlusReturnsClearTheHiveFrame() {
+        for (double stoppedShort : new double[] {0.0, 5.0}) {
+            Pose flower = FieldPoses.ThreeTip.SIDE_FLOWER;
+            Pose contact = new Pose(flower.x() + stoppedShort, flower.y(), flower.heading());
+            Pose check = TwoTipPaths.sideFlowerHiveCheckPose(contact, Alliance.RED);
+            Path far = TwoTipPaths.hiveCheckToFarShot(check, Alliance.RED);
+            Path near = TwoTipPaths.hiveCheckToStartSideShot(check, FieldPoses.RED_AUDIENCE_START, Alliance.RED);
+            double frameLeft = FieldLandmarks.FIELD_CENTER_INCHES - FieldLandmarks.HIVE_FRAME_WIDTH_INCHES / 2;
+            double frameRear = FieldLandmarks.FIELD_CENTER_INCHES + FieldLandmarks.HIVE_FRAME_DEPTH_INCHES / 2;
+            double frameNear = FieldLandmarks.FIELD_CENTER_INCHES - FieldLandmarks.HIVE_FRAME_DEPTH_INCHES / 2;
+            // Bound the rotating chassis by its half-diagonal over both returns.
+            double radius = Math.hypot(RobotGeometry.robotHalfLength, RobotGeometry.robotHalfWidth);
+            for (Path path : new Path[] {far, near}) {
+                for (int sample = 0; sample <= 100; sample++) {
+                    Pose point = path.get(sample / 100.0);
+                    assertTrue(point.x() + radius < frameLeft
+                            || point.y() - radius > frameRear || point.y() + radius < frameNear);
+                }
+            }
+        }
+    }
+
+    private static void replaceHiveWaitTimer(TwoTipRoutine routine, ElapsedTime timer) throws Exception {
+        Field field = TwoTipRoutine.class.getDeclaredField("startSideHiveWaitTimer");
+        field.setAccessible(true);
+        field.set(routine, timer);
     }
 
     private static void finishFlowerCollection(TwoTipRoutine routine, Action.Result result) throws Exception {
@@ -309,6 +432,7 @@ public class TwoTipRoutineTest {
         robot.intake.ramp = mock(Ramp.class);
         robot.intake.spinner = mock(Spinner.class);
         robot.outtake = mock(Outtake.class);
+        robot.vision = mock(Vision.class);
         return robot;
     }
 
