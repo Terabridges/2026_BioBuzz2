@@ -61,8 +61,6 @@ public final class FieldPoses {
         // --- Close Points ---
         public static final Pose GARDEN = DEGREES.of(8.5, 8.0, 270);
         public static final Pose GARDEN_CONTROL = DEGREES.of(19.5, 21.0007, 0);
-        public static final Pose CROSS_FIELD_CONTROL_1 = DEGREES.of(8.5, 24.5, 0);
-        public static final Pose CROSS_FIELD_CONTROL_2 = DEGREES.of(40.25, 56.5, 0);
         public static final Pose CROSS_FIELD_CONTROL_3 = DEGREES.of(20.5, 103, 0);
 
         // Distances from the rear wall to the robot center along the Flower centerline.

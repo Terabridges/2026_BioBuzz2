@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.sfdev.assembly.state.StateMachine;
 import com.sfdev.assembly.state.StateMachineBuilder;
@@ -33,7 +34,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private static final double FLOWER_SHIMMY_INCHES = 1.0;
     private static final double RAMP_LOWER_SECONDS = 0.2;
     private static final double SIDE_FLOWER_LINEUP_TOLERANCE = 8.0;
-    private static final double START_SIDE_HIVE_WAIT_SECONDS = 2.5;
+    private static final double HIVE_CHECK_WAIT_SECONDS = 2.5;
 
     private enum State {
         WAIT_FOR_HIVE("Waiting for hive tip"),
@@ -41,8 +42,10 @@ public final class TwoTipRoutine implements AutoRoutine {
 
         // Close Route Specific States
         TO_GARDEN("1/5 Start to Garden"),
-        CROSS_FIELD("2/5 Garden to rear Flower lineup"),
+        CHECK_GARDEN_HIVE("Check opposite-side Hive tags after Garden"),
+        DRIVE_GARDEN_TO_SHOOT("Drive Garden collection to shooting pose"),
         SHOOT_GARDEN("Shoot Garden collection"),
+        CROSS_TO_REAR_FLOWER("Cross to rear Flower after Garden shot"),
         TURN_TO_FLOWER("3/5 Turn toward rear Flower"),
         LOWER_RAMP("Lower ramp for rear Flower"),
 
@@ -86,7 +89,7 @@ public final class TwoTipRoutine implements AutoRoutine {
     private final ElapsedTime collectionTimer = new ElapsedTime();
     private final ElapsedTime waitTimer = new ElapsedTime();
     private final ElapsedTime rampTimer = new ElapsedTime();
-    private final ElapsedTime startSideHiveWaitTimer = new ElapsedTime();
+    private final ElapsedTime hiveCheckWaitTimer = new ElapsedTime();
     private final FlowerRamp flowerRamp;
     private Pose shimmyCenter;
     private int lastShimmyStep;
@@ -99,8 +102,9 @@ public final class TwoTipRoutine implements AutoRoutine {
     private boolean sideFlowerLineupMissed;
     private double sideFlowerLineupError;
     private Pose sideFlowerHiveCheckTarget;
-    private boolean startSideHiveTagSeen;
+    private boolean hiveCheckTagSeen;
     private boolean hiveCheckPathFinished;
+    private boolean gardenShotOnOppositeSide;
     private Result result = Result.READY;
 
     private boolean isHiveTipped = false;
@@ -141,13 +145,16 @@ public final class TwoTipRoutine implements AutoRoutine {
                 new CollectAction(robot.intake, Spinner.MAX_BALLS, FLOWER_WAIT_SECONDS + FLOWER_SHIMMY_SECONDS, 0.15));
         gardenCollect = context.mechanismAction(robot ->
                 new CollectAction(robot.intake, Spinner.MAX_BALLS, GARDEN_WAIT_SECONDS + GARDEN_SHIMMY_SECONDS, 0.15));
-        machine = buildMachine(paths);
+        machine = buildMachine();
     }
 
-    private StateMachine buildMachine(TwoTipPaths paths) {
+    private StateMachine buildMachine() {
         Follower follower = context.follower;
         Pose turnTarget = FieldPoses.forAlliance(FieldPoses.TwoTip.REAR_FLOWER_FACING_WALL, context.config.alliance);
         Pose sideFlowerLineup = TwoTipPaths.sideFlowerLineup(context.config.alliance);
+        Pose gardenHiveCheck = TwoTipPaths.sideFlowerHiveCheckPose(
+                FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, context.config.alliance),
+                context.config.alliance);
         return new StateMachineBuilder()
                 .state(State.WAIT_FOR_HIVE)
                 .transition(() -> !waitForHive || isHiveTipped
@@ -179,18 +186,37 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .loop(() -> { if (isClose) gardenApproach.update(); })
                 .transition(() -> isClose && canLeaveIntakePath(gardenApproach.result() == Action.Result.SUCCEEDED
                         || gardenApproach.result() == Action.Result.TIMED_OUT, gardenCollect,
-                        GARDEN_WAIT_SECONDS, GARDEN_SHIMMY_INCHES), State.CROSS_FIELD, () -> {
-                    context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell.opposite()));
-                    follower.follow(paths.gardenToRearFlowerLineup);
-                })
-                .state(State.CROSS_FIELD)
+                        GARDEN_WAIT_SECONDS, GARDEN_SHIMMY_INCHES), State.CHECK_GARDEN_HIVE,
+                        () -> startHiveCheck(initialCell.opposite(),
+                                TwoTipPaths.gardenToHiveCheck(follower.pose(), gardenHiveCheck)))
+                .state(State.CHECK_GARDEN_HIVE)
+                .transition(() -> canLeaveHiveCheck(context.config.startSide.opposite()),
+                        State.DRIVE_GARDEN_TO_SHOOT, () -> {
+                            gardenShotOnOppositeSide = hiveCheckTagSeen || pathTest;
+                            if (gardenShotOnOppositeSide) {
+                                follower.follow(TwoTipPaths.toRearFlowerLineup(follower.pose(), context.config.alliance));
+                            } else {
+                                context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell));
+                                follower.follow(TwoTipPaths.hiveCheckToStartSideShot(
+                                        follower.pose(), context.config.startPose, context.config.alliance));
+                            }
+                        })
+                .state(State.DRIVE_GARDEN_TO_SHOOT)
                 .transition(this::canAdvanceAfterDrive, State.SHOOT_GARDEN, shoot::start)
                 .state(State.SHOOT_GARDEN)
                 .loop(shoot::update)
+                .transition(() -> !gardenShotOnOppositeSide && canAdvanceAfterShot(shoot, true),
+                        State.CROSS_TO_REAR_FLOWER, () -> {
+                            recordShotTimeout(shoot, State.SHOOT_GARDEN);
+                            context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell.opposite()));
+                            follower.follow(TwoTipPaths.toRearFlowerLineup(follower.pose(), context.config.alliance));
+                        })
                 .transition(() -> canAdvanceAfterShot(shoot, true), State.TURN_TO_FLOWER, () -> {
                     recordShotTimeout(shoot, State.SHOOT_GARDEN);
                     follower.hold(turnTarget);
                 })
+                .state(State.CROSS_TO_REAR_FLOWER)
+                .transition(this::canAdvanceAfterDrive, State.TURN_TO_FLOWER, () -> follower.hold(turnTarget))
                 .state(State.TURN_TO_FLOWER)
                 .transition(() -> canAdvanceAfter(atTurnTarget(follower.pose(), turnTarget)),
                         State.LOWER_RAMP, this::prepareFlowerGrab)
@@ -279,13 +305,13 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .transition(this::flowerRecoveryIntakeDone, State.CHECK_START_SIDE_HIVE,
                         this::startSideFlowerHiveCheck)
                 .state(State.CHECK_START_SIDE_HIVE)
-                .transition(this::canLeaveStartSideHiveCheck, State.RETURN_FROM_SIDE_FLOWER, () -> {
-                    if (startSideHiveTagSeen) {
+                .transition(() -> canLeaveHiveCheck(context.config.startSide), State.RETURN_FROM_SIDE_FLOWER, () -> {
+                    if (hiveCheckTagSeen) {
                         follower.follow(TwoTipPaths.hiveCheckToStartSideShot(
                                 follower.pose(), context.config.startPose, context.config.alliance));
                     } else {
                         context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell.opposite()));
-                        follower.follow(TwoTipPaths.hiveCheckToFarShot(
+                        follower.follow(TwoTipPaths.toRearFlowerLineup(
                                 follower.pose(), context.config.alliance));
                     }
                 })
@@ -339,25 +365,31 @@ public final class TwoTipRoutine implements AutoRoutine {
     }
 
     private void startSideFlowerHiveCheck() {
-        context.runMechanism(robot -> robot.outtake.setTargetCell(initialCell));
-        context.follower.follow(TwoTipPaths.sideFlowerToHiveCheck(
+        startHiveCheck(initialCell, TwoTipPaths.sideFlowerToHiveCheck(
                 context.follower.pose(), sideFlowerHiveCheckTarget));
     }
 
-    private boolean canLeaveStartSideHiveCheck() {
-        // Path Test exercises the no-tag return and steps through both drives with A.
+    private void startHiveCheck(TurretAim.Cell cell, Path path) {
+        hiveCheckTagSeen = false;
+        hiveCheckPathFinished = false;
+        context.runMechanism(robot -> robot.outtake.setTargetCell(cell));
+        context.follower.follow(path);
+    }
+
+    private boolean canLeaveHiveCheck(StartSide cellSide) {
+        // Path Test uses the normal Garden shot and the opposite-side shot after Side Flower.
         if (pathTest) return canAdvanceAfterDrive();
-        if (!startSideHiveTagSeen) {
-            startSideHiveTagSeen = context.testMechanism(robot -> HuskyLensHiveTags.seesCell(
-                    robot.vision, context.config.alliance, context.config.startSide));
+        if (!hiveCheckTagSeen) {
+            hiveCheckTagSeen = context.testMechanism(robot -> HuskyLensHiveTags.seesCell(
+                    robot.vision, context.config.alliance, cellSide));
         }
 
         if (context.follower.isBusy()) return false;
         if (!hiveCheckPathFinished) {
             hiveCheckPathFinished = true;
-            startSideHiveWaitTimer.reset();
+            hiveCheckWaitTimer.reset();
         }
-        return startSideHiveTagSeen || startSideHiveWaitTimer.seconds() >= START_SIDE_HIVE_WAIT_SECONDS;
+        return hiveCheckTagSeen || hiveCheckWaitTimer.seconds() >= HIVE_CHECK_WAIT_SECONDS;
     }
 
     private boolean canFinishFlowerGrab(StallProtectedPathAction approach) {
@@ -432,8 +464,7 @@ public final class TwoTipRoutine implements AutoRoutine {
         shimmyCenter = null;
         timedOutShot = null;
         sideFlowerLineupMissed = false;
-        startSideHiveTagSeen = false;
-        hiveCheckPathFinished = false;
+        gardenShotOnOppositeSide = false;
         result = Result.RUNNING;
 
         flowerRamp.raise();
@@ -512,11 +543,11 @@ public final class TwoTipRoutine implements AutoRoutine {
         if (pathTest && current == State.SHOOT_SIDE_FLOWER) return "Press A to Park";
 
         if (waitingForAdvance) return "Press A to advance | Finished " + current.label;
-        if (current == State.CHECK_START_SIDE_HIVE && hiveCheckPathFinished) {
-            return String.format("Waiting for starting-side Hive tag (%.1fs elapsed)", startSideHiveWaitTimer.seconds());
+        if ((current == State.CHECK_START_SIDE_HIVE || current == State.CHECK_GARDEN_HIVE) && hiveCheckPathFinished) {
+            return String.format("%s (%.1f / %.1fs)", current.label, hiveCheckWaitTimer.seconds(), HIVE_CHECK_WAIT_SECONDS);
         }
         if (current == State.RETURN_FROM_SIDE_FLOWER || current == State.SHOOT_SIDE_FLOWER) {
-            return current.label + (startSideHiveTagSeen ? " | Starting-side Hive tag seen" : " | No starting-side Hive tag");
+            return current.label + (hiveCheckTagSeen ? " | Starting-side Hive tag seen" : " | No starting-side Hive tag");
         }
         return "Running " + current.label;
     }

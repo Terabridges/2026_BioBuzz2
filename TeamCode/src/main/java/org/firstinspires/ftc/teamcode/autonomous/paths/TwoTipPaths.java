@@ -15,13 +15,13 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 public final class TwoTipPaths {
     private static final double FLOWER_APPROACH_MAX_SPEED = 0.3;
     private static final double FLOWER_BACKUP_INCHES = 2.0;
-    private static final double HIVE_CHECK_BACKUP_INCHES = 8.0;
+    private static final double HIVE_CHECK_BACKUP_INCHES = 10.0;
+    private static final double MAX_HIVE_CHECK_DISTANCE_FROM_SIDE_WALL = 33.0;
     private static final double HIVE_CHECK_END_WALL_SHIFT_INCHES = 3.0;
     private static final double START_SIDE_SHOT_WALL_GAP_INCHES = 3.0;
 
     // --- Close Paths ---
     public final Path startToGarden;
-    public final Path gardenToRearFlowerLineup;
     public final Path rearFlowerApproach;
 
     // --- Far Paths ---
@@ -31,10 +31,6 @@ public final class TwoTipPaths {
         UnaryOperator<Pose> point = redPose -> FieldPoses.forAlliance(redPose, alliance);
         // Close Routine
         startToGarden = buildStartToGarden(startPose, point);
-
-        gardenToRearFlowerLineup = Paths.curve(point.apply(TwoTip.GARDEN), point.apply(TwoTip.CROSS_FIELD_CONTROL_1),
-                        point.apply(TwoTip.CROSS_FIELD_CONTROL_2), point.apply(TwoTip.CROSS_FIELD_CONTROL_3), point.apply(TwoTip.REAR_FLOWER_LINEUP))
-                .linear(point.apply(TwoTip.GARDEN), point.apply(TwoTip.REAR_FLOWER_LINEUP));
 
         rearFlowerApproach = Paths.line(point.apply(TwoTip.REAR_FLOWER_FACING_WALL), point.apply(TwoTip.REAR_FLOWER_INTAKE))
                 .constant(point.apply(TwoTip.REAR_FLOWER_INTAKE))
@@ -80,18 +76,27 @@ public final class TwoTipPaths {
 
     public static Pose sideFlowerHiveCheckPose(Pose intakeStop, Alliance alliance) {
         double direction = alliance == Alliance.RED ? 1.0 : -1.0;
-        return new Pose(intakeStop.x() + direction * HIVE_CHECK_BACKUP_INCHES,
+        double wallDistance = alliance == Alliance.RED ? intakeStop.x() : FieldLandmarks.FIELD_SIZE_INCHES - intakeStop.x();
+        // An early stall can leave the robot well short of the Flower. Cap the retreat inside the side-wall lane.
+        double backup = Math.max(0, Math.min(HIVE_CHECK_BACKUP_INCHES,
+                MAX_HIVE_CHECK_DISTANCE_FROM_SIDE_WALL - wallDistance));
+        return new Pose(intakeStop.x() + direction * backup,
                 intakeStop.y() - direction * HIVE_CHECK_END_WALL_SHIFT_INCHES, intakeStop.heading());
+    }
+
+    public static Path gardenToHiveCheck(Pose start, Pose end) {
+        return Paths.line(start, end).linear(start, end);
     }
 
     public static Path sideFlowerToHiveCheck(Pose start, Pose end) {
         return Paths.line(start, end).constant(end);
     }
 
-    public static Path hiveCheckToFarShot(Pose start, Alliance alliance) {
+    public static Path toRearFlowerLineup(Pose start, Alliance alliance) {
         Pose end = FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance);
-        // Keep the curve in the same side-wall corridor as the original Flower return.
-        return Paths.curve(start, sideFlowerLineup(alliance),
+        Pose sideWallControl = FieldPoses.forAlliance(new Pose(18, FieldPoses.ThreeTip.SIDE_FLOWER.y()), alliance);
+        // Keep the curve in the side-wall corridor until it passes the Hive frame.
+        return Paths.curve(start, sideWallControl,
                         FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance), end)
                 .linear(start, end);
     }

@@ -73,10 +73,6 @@ public final class ThreeTipPaths {
         return Paths.line(start, end).linear(start, end);
     }
 
-    public static Path redAudienceGardenToHiveCheck(Pose start, Pose end) {
-        return Paths.line(start, end).linear(start, end);
-    }
-
     public static Path redAudienceShotToGarden(Pose start, boolean fromOppositeSide) {
         Pose end = ThreeTip.GARDEN;
         if (!fromOppositeSide) return Paths.line(start, end).linear(start, end);

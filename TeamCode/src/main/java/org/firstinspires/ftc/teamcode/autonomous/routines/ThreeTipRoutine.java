@@ -197,7 +197,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
                                 gardenCollect, GARDEN_WAIT_SECONDS, GARDEN_SHIMMY_INCHES),
                         sideFlowerFirst ? State.CHECK_HIVE_AFTER_GARDEN : State.WAIT_FOR_ALLIANCE_AND_HIVE_GARDEN, () -> {
                             if (sideFlowerFirst) {
-                                startRedAudienceHiveCheck(ThreeTipPaths.redAudienceGardenToHiveCheck(
+                                startRedAudienceHiveCheck(TwoTipPaths.gardenToHiveCheck(
                                         follower.pose(), redAudienceHiveCheckPose));
                             } else {
                                 allianceTimer.reset();
@@ -321,7 +321,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
     private void driveToOppositeCellShot() {
         context.runMechanism(robot -> robot.outtake.setTargetCell(preloadCell.opposite()));
-        context.follower.follow(TwoTipPaths.hiveCheckToFarShot(context.follower.pose(), Alliance.RED));
+        context.follower.follow(TwoTipPaths.toRearFlowerLineup(context.follower.pose(), Alliance.RED));
     }
 
     private boolean hiveConditionMet() {
