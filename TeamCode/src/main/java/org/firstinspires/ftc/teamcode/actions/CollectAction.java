@@ -24,7 +24,10 @@ public final class CollectAction implements Action {
         this(intake, targetCount, timeoutSeconds, fullDelaySeconds, false);
     }
 
-    /** Stops the intake for the confirmation window so the overlap filter can count all three balls. */
+    /**
+     * Collects until all three beams are blocked (4 balls), stopping the intake for the confirmation window.
+     * The stop was needed while the old straddle rule undercounted with the spinner running (removed 2026-12-09).
+     */
     public static CollectAction forFlower(Intake intake, double timeoutSeconds, double fullDelaySeconds) {
         return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, true);
     }

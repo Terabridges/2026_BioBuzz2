@@ -21,7 +21,9 @@ public class Spinner implements Subsystem {
     private DcMotorEx spinner;
 
     //---------------- Software ----------------
-    // Ivy holds 3 balls since distance_2 was removed (2026-12-08)
+    // Ivy holds 4 balls in slots 4 (shooter end) to 1 (intake end), filled in that order. Slot 2 has had no
+    // sensor since distance_2 broke (2026-12-08), so the count is blocked beams, not balls: 3 = all beams
+    // blocked = 4 balls (full). A ball in slot 2 isn't seen, so 2 and 3 balls both read 2.
     public static final int MAX_BALLS = 3;
     private int ballCount = 0;
     private double spinnerPow = 0.0;
@@ -82,54 +84,22 @@ public class Spinner implements Subsystem {
         sensor1HoldTimer.reset();
     }
 
+    /**
+     * One ball per blocked beam (1, 3, 4). With distance_2 gone, beams 3 and 4 are separate ball slots, so the
+     * old "two neighbouring beams = one straddling ball while spinning" rule read a full robot (4 balls, 3 beams)
+     * as 2 whenever the spinner ran, and the light dropped from green (2026-12-09).
+     */
+    public static int countBlockedBeams(boolean s1, boolean s3, boolean s4) {
+        return (s1 ? 1 : 0) + (s3 ? 1 : 0) + (s4 ? 1 : 0);
+    }
+
     private final RealTimeBallFilter ballFilter = new RealTimeBallFilter();
     public void updateBallCount() {
-        boolean[] sensors = {
-                isSensor1Broken(),
-                isSensor2Broken(),
-                isSensor3Broken(),
-                isSensor4Broken()
-        };
-        // The installed collection beams are 1, 3, and 4.
-        allBeamsBlocked = sensors[0] && sensors[2] && sensors[3];
-
-        int rawCount = 0;
-        int clusterSize = 0;
-
-        for (boolean b : sensors) {
-            if (b) {
-                clusterSize++;
-            } else {
-                if (clusterSize > 0) {
-                    if (spinnerPow == 0) {
-                        rawCount += clusterSize;
-                    } else {
-                        // Apply overlap protection strictly to 2-sensor clusters (1 ball straddling)
-                        if (clusterSize == 2) {
-                            rawCount += 1;
-                        } else {
-                            // 1 sensor = 1 ball. 3 sensors = 3 balls.
-                            rawCount += clusterSize;
-                        }
-                    }
-                    clusterSize = 0;
-                }
-            }
-        }
-
-        if (clusterSize > 0) {
-            if (spinnerPow == 0) {
-                rawCount += clusterSize;
-            } else {
-                if (clusterSize == 2) {
-                    rawCount += 1;
-                } else {
-                    rawCount += clusterSize;
-                }
-            }
-        }
-
-        ballCount = ballFilter.update(rawCount);
+        boolean s1 = isSensor1Broken();
+        boolean s3 = isSensor3Broken();
+        boolean s4 = isSensor4Broken();
+        allBeamsBlocked = s1 && s3 && s4;
+        ballCount = ballFilter.update(countBlockedBeams(s1, s3, s4));
     }
 
     //---------------- Interface Methods ----------------

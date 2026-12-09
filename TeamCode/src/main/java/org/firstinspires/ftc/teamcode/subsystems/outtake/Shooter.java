@@ -31,7 +31,7 @@ public class Shooter implements Subsystem {
 
     private double flywheelPow = 0.0;
     // Each setPower() is its own hub command (~1-2 ms), so skip power changes smaller than this. With
-    // p = 0.0025, 0.02 lets the speed drift ~8 RPM before the next write. 0.01 until 2026-12-06, when RPM
+    // p = 0.005, 0.02 lets the speed drift ~4 RPM before the next write (~8 at the old p 0.0025). 0.01 until 2026-12-06, when RPM
     // noise moved the power ~0.05 per sample and almost nothing was skipped; with the RPM sliding window,
     // 0.02 skipped ~55% of writes offline. A change to 0 is always written.
     public static double flywheelWriteThreshold = 0.02;
@@ -83,7 +83,11 @@ public class Shooter implements Subsystem {
     private boolean newSampleThisUpdate = false;
 
     private final PIDFController flywheelPID;
-    public static double p = 0.0025, i = 0.0, d = 0.0, f = 0.000228;
+    // p 0.005 since 2026-12-09 (was 0.0025): during a 4-ball burst the wheel sat 100-140 RPM low for ~350 ms
+    // while the PID only asked for 0.75-0.8 power, and the later balls fell short. At 0.005 a 100 RPM drop asks
+    // for ~full power. f is right (steady power ≈ f × target, ~0.48 at 2104). Untried on the robot: watch the
+    // steady wobble and the overshoot after a burst in the rlog.
+    public static double p = 0.005, i = 0.0, d = 0.0, f = 0.000228;
     public static double integrationBounds = 200;
     public static double posTolerance = 120;
     public static double shotSettleTimeMs = 150.0;

@@ -49,7 +49,7 @@ public class IntakeSensorTest extends OpMode {
     private final int[] changes = new int[4]; // counted every loop, so short flips between telemetry updates show up
     private boolean firstRead = true;
 
-    private double spinnerPow = 0.0; // what this OpMode told the spinner, which is what Spinner's count rules check
+    private double spinnerPow = 0.0; // what this OpMode told the spinner
     private int rawCount = 0;
     // A second filter fed with this OpMode's copy of the raw count. If it agrees with Spinner's count, the copy
     // of the counting rules below still matches Spinner
@@ -103,8 +103,8 @@ public class IntakeSensorTest extends OpMode {
             robot.update(); // Spinner.update() writes the motor and runs updateBallCount()
 
             readSensors();
-            rawCount = countBalls(spinner.isSensor1Broken(), spinner.isSensor2Broken(),
-                    spinner.isSensor3Broken(), spinner.isSensor4Broken(), spinnerPow);
+            rawCount = Spinner.countBlockedBeams(spinner.isSensor1Broken(),
+                    spinner.isSensor3Broken(), spinner.isSensor4Broken());
             copyFilteredCount = copyFilter.update(rawCount);
 
             if (gamepad1.a && !lastA) {
@@ -155,27 +155,6 @@ public class IntakeSensorTest extends OpMode {
         firstRead = false;
     }
 
-    /**
-     * Copy of the counting rules in Spinner.updateBallCount() (Spinner keeps its raw count private).
-     * Walks the sensors from entry to shooter and groups blocked sensors that are next to each other.
-     * Spinner stopped: every blocked sensor is a ball. Spinner running: a group of exactly 2 is one ball
-     * sitting between two sensors, any other group counts one ball per sensor.
-     */
-    private static int countBalls(boolean s1, boolean s2, boolean s3, boolean s4, double spinnerPow) {
-        boolean[] blocked = {s1, s2, s3, s4};
-        int count = 0;
-        int group = 0;
-        for (int i = 0; i <= blocked.length; i++) {
-            if (i < blocked.length && blocked[i]) {
-                group++;
-            } else if (group > 0) {
-                count += (spinnerPow != 0 && group == 2) ? 1 : group;
-                group = 0;
-            }
-        }
-        return count;
-    }
-
     private void addSensorLines() {
         boolean[] broken = {spinner.isSensor1Broken(), spinner.isSensor2Broken(),
                 spinner.isSensor3Broken(), spinner.isSensor4Broken()};
@@ -195,9 +174,7 @@ public class IntakeSensorTest extends OpMode {
     private void addTelemetry() {
         String spinnerState = spinnerPow > 0 ? "IN" : spinnerPow < 0 ? "OUT" : "STOPPED";
         joinedTelemetry.addData("Spinner", "%s (power %.2f)", spinnerState, spinnerPow);
-        joinedTelemetry.addData("Count rule", spinnerPow != 0
-                ? "running: 2 blocked side by side = 1 ball"
-                : "stopped: each blocked sensor = 1 ball");
+        joinedTelemetry.addData("Count rule", "each blocked beam (1, 3, 4) = 1 ball");
         joinedTelemetry.addData("Raw count (this loop)", rawCount);
         joinedTelemetry.addData("Filtered count (Spinner)", spinner.getBallCount());
         joinedTelemetry.addData("Filtered count (test copy)", copyFilteredCount);

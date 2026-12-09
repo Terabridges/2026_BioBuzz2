@@ -69,8 +69,10 @@ points.
 
 ### Rules that shape the code
 
-- **A robot may control at most 4 elements.** Ivy holds 3 (`Spinner.MAX_BALLS`, since `distance_2` was removed
-  2026-12-08); the ball count is clamped to 0–3 and intake must not pull in a 4th. Hoarding is a major foul.
+- **A robot may control at most 4 elements.** Ivy holds 4, in a touching line in slots 4 (shooter end) to 1
+  (intake end), filled 4 first. `distance_2` broke and was removed (2026-12-08), so only slots 1, 3, 4 have
+  beams: the count is blocked beams, clamped 0–3, and 3 (`Spinner.MAX_BALLS`) means 4 balls. Intake must not
+  pull in a 5th. Hoarding is a major foul.
 - Nectar into a Flower before the last 60 s is a major foul per element.
 
 ## 3. Strategy
@@ -243,12 +245,15 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   2. **FIRING** (`outtake.isFiring()`): blocker open, spinner + transfer at `firePower` (0.75, Panels).
      *Why below 1.0:* at full power a 4-ball dump takes ~200 ms and the flywheel dips stack.
   3. **INTAKING** (driver RT / `CollectAction`): spinner full; transfer full with 0 balls, **12% once there's
-     1+ ball**. **FULL** (3 balls, `Spinner.MAX_BALLS`): spinner 30%, transfer 20%, so balls are held without jamming the blocker.
+     1+ ball**. **FULL** (count 3 = all beams = 4 balls, `Spinner.MAX_BALLS`): spinner 30%, transfer 20%, so balls are held without jamming the blocker.
   4. Otherwise stopped, blocker closed.
-- **Ball count** (`Spinner.updateBallCount()` + `RealTimeBallFilter`): counts sensors blocked right now
-  (`getState()` true = blocked; sensor 1 = entry, 4 = at the blocker). While the spinner runs, two adjacent
-  blocked sensors count as one straddling ball. The filter takes the most common count of the last 7.
-  `isFull()` = 3 (`Spinner.MAX_BALLS`). Sensor 2 is gone, so it always reads clear.
+- **Ball count** (`Spinner.updateBallCount()` + `RealTimeBallFilter`): one ball per blocked beam, 1, 3 and 4
+  (`Spinner.countBlockedBeams`; `getState()` true = blocked; sensor 1 = entry, 4 = at the blocker). The filter
+  takes the most common count of the last 7. `isFull()` = 3 (`Spinner.MAX_BALLS`) = 4 balls. Sensor 2 is gone,
+  so it always reads clear and a ball in slot 2 isn't seen: 2 and 3 balls both read 2. *Why no straddle rule:*
+  it used to count two neighbouring blocked beams as one ball while the spinner ran. With sensor 2 gone that
+  merged beams 3 and 4, so a full robot read 2 whenever the spinner turned (including FULL's 30% hold), and the
+  light dropped from green (fixed 2026-12-09, untried on the robot).
 
 ### Shooter (`Shooter`)
 
@@ -266,7 +271,8 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   (the recorded read time is ~0.3 ms off from when the hub latched the encoder, ≈ 50 RPM over 17 ms), so a
   longer span cuts it: ±38 → ±17 RPM sd holding ~2200 in the 2026-12-06 Shooting Loop Time Test, for ~18 ms
   more lag on a falling dip. Faster loops alone make the reading noisier, not better. 0 = the old way.
-- **Control:** FTCLib PIDF on RPM (`p` 0.0025, `f` 0.000228, `i` = `d` = 0) × battery compensation
+- **Control:** FTCLib PIDF on RPM (`p` **0.005** since 2026-12-09, was 0.0025; `f` 0.000228, `i` = `d` = 0;
+  untried on the robot, see the burst-misses note in section 13) × battery compensation
   (12 V / battery level, re-read every 500 ms from one hub, Control Hub first, because `getVoltage()` is a
   separate ~2–4 ms hub command and both hubs share the battery). **Compensation is only for a normal
   battery's slow 12–14 V level, not dips:** the level is the highest reading of the last 5 s
@@ -281,8 +287,8 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   RPM low, so it trimmed ~0.05 for a loop or two at a dip's bottom and didn't touch the overshoot (which happens
   at 0.5–0.6 power). Single-ball recoveries (12-06/12-08 rlogs): dip ~125–170 RPM, bottom 15–200 ms after the
   drop starts (the ball keeps loading the wheel), back within 20 RPM in ~160–520 ms (median ~340), overshoot ~+5 to +48
-  (median ~+22), average power 0.67. Slow recovery is the weak `p` plus the ball's load. Next to try: `p`
-  0.0035–0.004 in Panels with the Shooting Loop Time Test (more `p` also turns RPM noise into more power jitter).
+  (median ~+22), average power 0.67. Slow recovery is the weak `p` plus the ball's load (more `p` also turns
+  RPM noise into more power jitter). These numbers are all at `p` 0.0025.
 - **Recovery boost** (off: `recoveryBoostEnabled` false): when RPM drops more than 60 below target, use
   `recoveryBoostPower` (0.8) if the PID asks for less. At 1.0 it overshot after 4-ball dumps.
 - `isAtRPM(tol)`; `isShotSpeedSettled()` (in the window for `shotSettleTimeMs`, used by Test Shot and auto preloads).
@@ -386,7 +392,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 
 ### Lights
 
-- Ball count: **0 off, 1–3 orange (0.333), 4 green (0.500)** (`Lights.colorForBallCount`). goBILDA scale:
+- Ball count (blocked beams): **0 off, 1–2 orange (0.333), 3 green (0.500) = 4 balls, full** (`Lights.colorForBallCount`). goBILDA scale:
   0.277 red, 0.333 orange, 0.388 yellow, 0.500 green, 0.611 blue, 1.0 white. Yellow looked too much like
   green on the robot. Only as right as the ball count.
 - Mike's unmerged `origin/feature/migrateVisionToIVY` has its own `Lights.setLightsAuto(...)` (fault/ready
@@ -459,8 +465,12 @@ code, and ask before assigning empty buttons.
 - **Auto shoot** fires when: ≥ 1 ball, the robot's-half Cell is the target, in the zone, RPM within
   `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command only; **autos use
   `autoTurretToleranceDeg`, 4°** (2.5 until 2026-12-08: the turret stops ~3° short moving up into place), via `setAutonomousAiming`. If the turret never gets that close the shot
-  waits until `ShootAction` times out and skips). **Then it dumps every ball**
-  without rechecking RPM/turret (RPM dips after each ball), until empty, out of zone, target switched, or off.
+  waits until `ShootAction` times out and skips), and **in TeleOp only, robot speed ≤
+  `Outtake.autoShootMaxSpeedInPerSec` (10 in/s, Pinpoint velocity; added 2026-12-09, untried; telemetry
+  "waiting: robot too fast")**. **Then it dumps every ball** without rechecking RPM/turret/speed (RPM dips after
+  each ball), until empty, out of zone, target switched, or off. *Why the speed limit:* the team wants auto
+  shoot to fire only when nearly stopped. 10 is a guess with no shot data behind it (15:40 rlog: most manual
+  shots from a stop, three at 13–17 in/s); tune it in Panels.
 - **Manual shot (hold Y):** turns the flywheel on and starts firing once RPM is within tolerance **and the
   turret is within `manualTurretToleranceDeg` (**40°**, command only)**; then it fires until Y is let go
   (neither rechecked). Ignores ball count and zone. Telemetry shows what it's waiting on. *Why 40°, looser than
@@ -553,7 +563,7 @@ code, and ask before assigning empty buttons.
     **Fixed with reflection** (below).
   - These numbers are from before the write-caching changes in section 13.
 - PsiKit (`@PsiKitAutoLog`, rlog port 5802) writes RLOGs to `/sdcard/FIRST/PsiKit/` on the Control Hub
-  (pull with adb). It logs hardware reads every loop (e.g. `HardwareMap/flywheel/currentPos`) plus the
+  (pull with adb, see "Getting rlogs" below). It logs hardware reads every loop (e.g. `HardwareMap/flywheel/currentPos`) plus the
   `recordOutput` keys listed in the mechanism sections. MainTeleOp and the logged autos also log the robot pose and velocity every
   loop: `Robot/X`, `Robot/Y`, `Robot/HeadingDeg`, `Robot/Vx`, `Robot/Vy`, `Robot/Speed` (in/s),
   `Robot/TurnRateDeg` (deg/s). `Outtake.logPsiKitData()` also logs the aim: `Aim/Cell`, `Aim/TargetX|Y` (the
@@ -572,6 +582,19 @@ code, and ask before assigning empty buttons.
   `Shot/Hood`, `Shot/DistanceIn`, `Shot/BallsLeft` (filtered count, lags), `Shot/Manual`,
   `Shot/MsSinceFireStart`, `Shot/MsSincePrevShot` (−1 for the first). Logs only, not on telemetry.
   *Why:* misses high and low from the same spot (2026-12-08); match these against video of which balls missed.
+- **Getting rlogs** (from the dev laptop):
+  - The PC must be on the robot's Wi-Fi (the Control Hub is `192.168.43.1`). On any other network adb
+    times out.
+  - adb isn't on PATH; it's `C:/Users/beitl/AppData/Local/Android/Sdk/platform-tools/adb.exe`. If
+    `adb devices` shows `offline`, run `adb disconnect` then `adb connect 192.168.43.1:5555`.
+  - In Git Bash, prefix commands that take device paths with `MSYS_NO_PATHCONV=1`, or `/sdcard/...` gets
+    rewritten to a Windows path. Newest first: `MSYS_NO_PATHCONV=1 adb shell ls -lt /sdcard/FIRST/PsiKit/`.
+    Then `MSYS_NO_PATHCONV=1 adb pull /sdcard/FIRST/PsiKit/<file>.rlog <local dir>`.
+  - Files are named `<OpMode>_log_<yyyyMMdd_HHmmss_SSS>.rlog` (e.g. `MainTeleOp_log_...`,
+    `SelectableAuto_log_...`). Some files are 0 bytes and hold no data.
+  - Most `RealOutputs/*` keys are written only when they change, so read a key's value at time t as its
+    last value at or before t. Times count from the file's start; match time 0 is the first `true` in
+    `OpModeControls/started`.
 - RLOG v2 format (for writing a parser): version byte 2; record type 0 = timestamp (big-endian double),
   1 = key definition (short id, short len, key, short type-len, type), 2 = value (short id, unsigned short len,
   bytes).
@@ -581,7 +604,7 @@ code, and ask before assigning empty buttons.
 - **Loop time is slow** (~30 ms while driving, p99 50+; numbers in section 12). It limits turret tracking
   and flywheel recovery. Changes made to cut it, **none measured on the robot yet**:
   - Drive: Pedro skips motor writes under `powerThreshold`, set to 0.02 in `Constants` (Pedro's default 0.01).
-  - Flywheel: writes under `flywheelWriteThreshold` (0.02, ≈ 8 RPM of drift at p 0.0025; was 0.01) are skipped.
+  - Flywheel: writes under `flywheelWriteThreshold` (0.02, ≈ 8 RPM of drift at p 0.0025, ≈ 4 at 0.005; was 0.01) are skipped.
   - Turret: 1° write threshold plus one exact write when it settles.
   - Battery voltage: one hub, every 500 ms. Telemetry text: every 500 ms. Autos now bulk-read.
   - HuskyLens not read in TeleOp (was ~10 ms per loop when plugged in).
@@ -593,6 +616,18 @@ code, and ask before assigning empty buttons.
     is tested on the robot yet.
   - Beam sensors: `utility/DigitalModeCache.apply(map)` (called in the `Spinner` constructor) uses Java
     reflection to make the SDK's remembered pin mode never expire (section 12 has the cause).
+- **Burst misses (2026-12-09 TeleOp rlog + video, robot still at ~43 in, 4 balls per firing):** ~20 of 32
+  scored; misses were short (low on the near rim). Video tracking: **ball 2 flies lowest in all 6 trackable
+  bursts** (~30 px lower than ball 1 early in flight), ball 3 is about level with ball 1, ball 4 is often a bit low.
+  Ball 2 leaves only ~60 ms after ball 1 (later gaps ~80–100 ms), and each firing starts with a fast 75–115 RPM
+  drop in 20–50 ms, bigger than the later per-ball dips, so ball 2 likely hits the wheel at the bottom of ball 1's
+  dip, faster than the PID can see it (50 ms RPM window + loop). The PID only reaches ~0.75–0.8 power during a
+  burst (`p` 0.0025); f is right (steady power ≈ f × target). `Shot/*` merges a burst into 1 shot, so it can't
+  separate balls. **`p` raised to 0.005** (untried). A boost triggered by ball 1's RPM drop can't reach ball 2: in
+  this log a 25–60 RPM drop shows ~45–75 ms after ball 1 hits (the 50 ms RPM window), and pre-fire noise alone
+  reaches ~50 below target. No beam flags ball 1 either: the balls touch, so beam 4 stays blocked until the
+  last ball passes (~350–450 ms) and beam 1 clears ~140–270 ms after fire start. Untested ideas for ball 2: a
+  time-based boost from fire start, lower `Intake.firePower`, or a feed pause after ball 1.
 - **The 0.04 turret end margin:** no lockups so far, but it hasn't run much. Keep checking that
   `Turret/EncoderVolts` never jumps between ~3.2 V and ~0.3 V; if it does during fast turns, widen
   `turretEndMargin`.

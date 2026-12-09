@@ -154,6 +154,10 @@ public class OuttakeControl implements Control {
         if (turretAim.getCell() != targetCell) return "waiting: on the " + turretAim.getCell() + " half, target is " + targetCell;
         if (!turretAim.isInZone()) return "waiting: not in zone";
         if (!outtake.isAtShotSpeed()) return "waiting: flywheel speed";
+        if (!outtake.isSlowEnoughToAutoShoot()) {
+            return String.format("waiting: robot too fast (%.0f > %.0f in/s)",
+                    outtake.getRobotSpeed(), Outtake.autoShootMaxSpeedInPerSec);
+        }
         return "waiting: turret";
     }
 

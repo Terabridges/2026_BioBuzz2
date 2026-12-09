@@ -35,6 +35,11 @@ public class Outtake implements Subsystem {
     // shot in the 2026-12-04 logs fired 190 deg off). Looser than auto so a manual shot almost always fires.
     // Uses the encoder's real position when it works.
     public static double manualTurretToleranceDeg = 40;
+    // TeleOp auto shoot only starts a dump while the robot moves slower than this (inches/s, Pinpoint velocity).
+    // Like the RPM and turret checks, it's checked at the start only; a dump that started keeps going. Autos
+    // don't use it (setAutonomousAiming). 10 picked 2026-12-09 without shot data: in the 15:40 TeleOp rlog
+    // most manual shots were from a stop and three at 13-17 in/s; median driving speed was ~3, p75 ~18.
+    public static double autoShootMaxSpeedInPerSec = 10;
     private static final double HOOD_DEADBAND = 0.002;
     private enum AutomaticFireRequest { NONE, AT_SPEED, AT_SETTLED_SPEED, WITHOUT_SPEED_CHECK }
 
@@ -184,6 +189,17 @@ public class Outtake implements Subsystem {
         }
     }
 
+    /** Robot speed in inches/s from the motion source, or 0 without one. */
+    public double getRobotSpeed() {
+        Velocity v = velocity == null ? null : velocity.get();
+        return v == null ? 0 : Math.hypot(v.vx, v.vy);
+    }
+
+    /** TeleOp auto shoot waits until the robot is under autoShootMaxSpeedInPerSec; autos skip this check. */
+    public boolean isSlowEnoughToAutoShoot() {
+        return autonomousAiming || getRobotSpeed() <= autoShootMaxSpeedInPerSec;
+    }
+
     private boolean hasValidAutomaticShot() {
         return trackingEnabled && flywheelEnabled && shooter.getTargetRPM() > 0
                 && (!zoneRequired || aim.isInZone()) && aim.getCell() == targetCell;
@@ -213,7 +229,8 @@ public class Outtake implements Subsystem {
         // RPM normally dips during feeding. Check it again only when starting another dump.
         if (automaticRequest == AutomaticFireRequest.NONE || ballCount < 1 || !hasValidAutomaticShot()) {
             automaticFiring = false;
-        } else if (!automaticFiring && isReadyForRequestedSpeed() && turret.isTurretNearTarget(fireTurretToleranceDeg())) {
+        } else if (!automaticFiring && isReadyForRequestedSpeed() && turret.isTurretNearTarget(fireTurretToleranceDeg())
+                && isSlowEnoughToAutoShoot()) {
             automaticFiring = true;
         }
         if (!manualRequested || !flywheelEnabled || shooter.getTargetRPM() <= 0) {
