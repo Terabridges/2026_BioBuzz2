@@ -276,8 +276,13 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   Output clamped 0–1. **The PID only runs on loops with a new RPM sample** (running it every loop spiked D).
   **Power changes under `flywheelWriteThreshold` (0.02) aren't written** (saves a ~1–2 ms hub command while
   holding speed); a change to 0 always is.
-- **Near-target cap** (on): within `nearTargetBandRPM` (150) of the target, power ≤ `nearTargetMaxPower` (0.8),
-  to avoid overshoot that sends the last ball long.
+- **Near-target cap** (**off** since 2026-12-08, `nearTargetCapEnabled`): within `nearTargetBandRPM` (150) of the
+  target, power ≤ `nearTargetMaxPower` (0.8). *Why off:* with `p` 0.0025 the PID only asks for > 0.8 when ~130+
+  RPM low, so it trimmed ~0.05 for a loop or two at a dip's bottom and didn't touch the overshoot (which happens
+  at 0.5–0.6 power). Single-ball recoveries (12-06/12-08 rlogs): dip ~125–170 RPM, bottom 15–200 ms after the
+  drop starts (the ball keeps loading the wheel), back within 20 RPM in ~160–520 ms (median ~340), overshoot ~+5 to +48
+  (median ~+22), average power 0.67. Slow recovery is the weak `p` plus the ball's load. Next to try: `p`
+  0.0035–0.004 in Panels with the Shooting Loop Time Test (more `p` also turns RPM noise into more power jitter).
 - **Recovery boost** (off: `recoveryBoostEnabled` false): when RPM drops more than 60 below target, use
   `recoveryBoostPower` (0.8) if the PID asks for less. At 1.0 it overshot after 4-ball dumps.
 - `isAtRPM(tol)`; `isShotSpeedSettled()` (in the window for `shotSettleTimeMs`, used by Test Shot and auto preloads).
@@ -341,8 +346,16 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   kept: within ~1.1°. Not yet checked outside 0.43–0.78. Readings jump 20–60° for single samples while moving, so the real position is the
   **median of the last 3 good readings**. Readings outside 0.02–3.35 V are skipped (0 V = no wire; a few
   glitches read up to 3.46 V). With no good reading for 250 ms, `isEncoderOk()` is false and everything falls
-  back to the command. Panels: `Turret.useEncoder` (true), `encOffsetV`, `encVoltsPerPos`. Recalibrate if the
+  back to the command. Panels: `Turret.aimUsesEncoder` (**false**), `encOffsetV`, `encVoltsPerPos`. Recalibrate if the
   servo horn or gear mesh is moved.
+- **The aim check is command-only since 2026-12-08** (`aimUsesEncoder` = false). The encoder is still read and
+  logged every loop, but reads **4–17° off while big motors draw current**: 12–17° during flywheel spin-up at full
+  power (gone within one loop when power drops to hold), 4–9° whenever the spinner/transfer run (firing or
+  intaking), one loop after they start, back one loop after they stop. Seen with both servos' wires and on both
+  hubs, so it is electrical (likely ground shift), not turret motion. It blocked or delayed shots, and added
+  little: the servo trails the command by 70–100 ms, a ball takes 170–400 ms from feed start to leaving, and the
+  tolerances already pass the ~3° stop-short. Wiring ideas if it's wanted back: power connectors, an analog GND
+  wire alongside the signal, shorter servo cables, flywheel motors on separate ports.
 - Logs `Turret/TargetPos`, `Turret/CommandPos`, `Turret/CommandLagDeg`, `Turret/EncoderVolts`,
   `Turret/EncoderOk`, `Turret/RealPos`, `Turret/RealErrorDeg` ((target − real) × 480); `Outtake` adds
   `Outtake/AutoFiring`, `ManualFiring`, `TurretNearTarget`.
@@ -444,12 +457,12 @@ code, and ask before assigning empty buttons.
 - **Target Cell** (gamepad 1 D-pad down): the robot can't see which Cell is open, so the driver picks it. It
   doesn't change aiming; it only blocks auto shoot unless the Cell on the robot's half is the target.
 - **Auto shoot** fires when: ≥ 1 ball, the robot's-half Cell is the target, in the zone, RPM within
-  `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command and encoder; **autos use
+  `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command only; **autos use
   `autoTurretToleranceDeg`, 4°** (2.5 until 2026-12-08: the turret stops ~3° short moving up into place), via `setAutonomousAiming`. If the turret never gets that close the shot
   waits until `ShootAction` times out and skips). **Then it dumps every ball**
   without rechecking RPM/turret (RPM dips after each ball), until empty, out of zone, target switched, or off.
 - **Manual shot (hold Y):** turns the flywheel on and starts firing once RPM is within tolerance **and the
-  turret is within `manualTurretToleranceDeg` (**40°**, command and encoder)**; then it fires until Y is let go
+  turret is within `manualTurretToleranceDeg` (**40°**, command only)**; then it fires until Y is let go
   (neither rechecked). Ignores ball count and zone. Telemetry shows what it's waiting on. *Why 40°, looser than
   auto:* manual should almost always fire, and only hold off when the turret is way off, e.g. mid-rollover
   (one manual shot in the 2026-12-04 logs fired 190° off).
@@ -583,7 +596,7 @@ code, and ask before assigning empty buttons.
 - **The 0.04 turret end margin:** no lockups so far, but it hasn't run much. Keep checking that
   `Turret/EncoderVolts` never jumps between ~3.2 V and ~0.3 V; if it does during fast turns, widen
   `turretEndMargin`.
-- **The encoder-based turret on-target check works**, but auto shoot now waits much longer and mostly fires
+- **The encoder-based turret on-target check (now off, `aimUsesEncoder`) worked**, but auto shoot waited much longer and mostly fires
   only when the robot moves slowly (the real turret lags the command by ~70–100 ms). A servo-delay lead (aim
   the command ahead by aim rate × ~60–90 ms) was simulated to raise on-target time at 30–120°/s from ~0–10% to
   ~40–50%. **On hold:** the team wants to try lower loop times and better tuning first.

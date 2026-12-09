@@ -61,7 +61,13 @@ public class Turret implements Subsystem {
     // the old left-servo offset (0.0121) the turret read ~6 deg off at rest and autos never fired (2.5 deg
     // tolerance). Offset refit from the 2026-12-08 19:28 TeleOp and 19:46/19:47 auto rlogs at rest (left 0.43-0.78),
     // slope kept from the 2026-12-04 fit: within ~1.1 deg of the command. Refit if a servo or the wire changes.
-    public static boolean useEncoder = true; // false = on-target check uses the commanded position only
+    // Aim check (isTurretNearTarget) uses the commanded position only by default (2026-12-08). The encoder
+    // reads 4-17 deg off while the flywheel spins up or the spinner/transfer run (motor current shifts the
+    // analog reading; seen on both servos' wires and both hubs), which blocked or delayed shots. What it added
+    // was small: the servo trails the command by 70-100 ms but a ball takes 170-400 ms from feed start to
+    // leaving, and the tolerances already pass the ~3 deg stop-short. It is still read and logged every loop
+    // (Turret/RealPos, RealErrorDeg). true = also require the encoder to be on target when it reads.
+    public static boolean aimUsesEncoder = false;
     public static double encOffsetV = -0.0288; // 0.0121 with the left servo's wire (2026-12-04)
     public static double encVoltsPerPos = 3.2202;
     // Readings outside this window are skipped: 0 V means no wire, and a few glitch samples read up to 3.46 V.
@@ -194,9 +200,9 @@ public class Turret implements Subsystem {
     /** The commanded (rate-limited) position. It runs ~60-80 ms ahead of the real turret. */
     public double getTurretPos(){return turretCurrentPos;}
 
-    /** True when the encoder is enabled and gave a good reading in the last encTimeoutMs. */
+    /** True when the encoder gave a good reading in the last encTimeoutMs. */
     public boolean isEncoderOk(){
-        return useEncoder && realSampleCount > 0 && sinceGoodRead.milliseconds() <= encTimeoutMs;
+        return realSampleCount > 0 && sinceGoodRead.milliseconds() <= encTimeoutMs;
     }
 
     /** Measured turret position (servo units) from the encoder, or the commanded position if it isn't working. */
@@ -211,12 +217,12 @@ public class Turret implements Subsystem {
     }
 
     /**
-     * Both the command and the real turret (encoder) within tolDeg turret degrees of the target. Without a
-     * working encoder only the command is checked. The real position is from the last update(), one loop old.
+     * Commanded position within tolDeg turret degrees of the target. With aimUsesEncoder and a working
+     * encoder the real turret must be too (its position is from the last update(), one loop old).
      */
     public boolean isTurretNearTarget(double tolDeg){
         boolean commandNear = Math.abs(turretTargetPos - turretCurrentPos) * turretRangeDeg <= tolDeg;
-        if (!commandNear || !isEncoderOk()) return commandNear;
+        if (!commandNear || !aimUsesEncoder || !isEncoderOk()) return commandNear;
         return Math.abs(turretTargetPos - realPos) * turretRangeDeg <= tolDeg;
     }
 
