@@ -229,12 +229,8 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   while the robot is within `TurretAim.cellSwitchBand` (±6 in.) of the center line, and until the swing after
   a Cell switch is within 2° of its target (the switch happens as the robot leaves the band). Added 2026-12-09:
   the full-speed swing snapped. Autos keep full speed. rlog `Aim/CellSwitchSlow`. Untried.
-  **Blue turret offset:** `Outtake.blueTurretOffsetDeg` (−3 = 3° right, Panels; TeleOp and autos, on top of the
-  D-pad trim; rlog `Aim/AllianceOffsetDeg`). Added 2026-12-09 because blue shots went left while red looked
-  fine. A stopgap: the mirror matches the CAD Cells, so the cause is more likely the blue pose/heading or the real
-  Hive position. Check a blue rlog against a known robot position before trusting or growing it.
   **The team thinks the real field is a 180° rotation.** The TeleOp mirror still gives the same result: both
-  Cells (y 54.95 / 86.55), the shooting zones and the start corners are symmetric about x = 70.75 *and*
+  Cell aim points (y 56.2 / 85.3), the shooting zones and the start corners are symmetric about x = 70.75 *and*
   y = 70.75, and close/far is picked from the robot's y. Mirror vs rotation only matters for one-sided things
   (Loading Zone / park, Garden, Flowers), and auto already rotates those.
 - **Wall gap rule:** every pose against a wall is moved *away* from it by `RobotGeometry.wall` (1 in.).
@@ -409,7 +405,12 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 
 - `update(pose, velocity)` each loop → `getTurretAngle()` (robot frame, CCW+), `getDistance()` (the table
   input), `getCell()`, `isInZone()`.
-- **Red Cells: close (58, 54.95), far (58, 86.55)** (Panels; blue mirrored). Close/far picked from robot y
+- **Red Cell aim points: close (59.25, 56.2), far (59.25, 85.3)** (Panels; blue mirrored to x 82.25). **These are
+  for a 144 in. field, not the 141.5 in. field the rest of the code uses:** the CAD offsets from a 144 field's
+  center, so each Cell is 59.25 in. from its side wall and 56.2 from its end wall, as before the 141.5 change
+  (`FieldLandmarks`, used by auto paths, still has 58 / 54.95). *Why:* after the change blue needed a turret
+  offset one way from the far start and the other way from the close start, the sign of a sideways Cell
+  position error rather than a turret error; the blue-only `blueTurretOffsetDeg` was removed with this. Untried. Close/far picked from robot y
   with hysteresis (`cellSwitchY` 70.75 ± 6).
 - **Turret pivot is 0.748 in. behind the robot center**, centered side to side (robot 16.4 × 15.2 in.).
 - **Shoot on the move (lead):** aims at a virtual target = Cell − robot velocity × flight time, iterated 5×

@@ -22,10 +22,15 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 public class TurretAim {
 
     //---------------- Field (red; blue is mirrored across the centerline) ----------------
-    public static double redFarCellX = FieldLandmarks.RED_HIVE_REAR_CELL_UP_AIM.x();
-    public static double redFarCellY = FieldLandmarks.RED_HIVE_REAR_CELL_UP_AIM.y();
-    public static double redCloseCellX = FieldLandmarks.RED_HIVE_AUDIENCE_CELL_UP_AIM.x();
-    public static double redCloseCellY = FieldLandmarks.RED_HIVE_AUDIENCE_CELL_UP_AIM.y();
+    // Cell aim points for a 144 in. FIELD, NOT the 141.5 in. field everything else uses (FieldLandmarks,
+    // start poses, zones, autos). They're the CAD Cell offsets (12.75 in. to the side of and 15.8 in. along
+    // from the center) taken from a 144 in. field's center (72), as before the 141.5 change: each Cell is
+    // 59.25 in. from its side wall and 56.2 in. from its end wall (FieldLandmarks puts them at 58 / 54.95).
+    // Since the rest of the code is in the 141.5 frame, the far Cell's y is 141.5 - 56.2 = 85.3 (56.2 from the
+    // rear wall) and blue's x mirrors to 141.5 - 59.25 = 82.25 (59.25 from the right wall). Aiming at these
+    // matches how the robot shot before the field change.
+    public static double redFarCellX = 59.25, redFarCellY = FieldLandmarks.FIELD_SIZE_INCHES - 56.2;
+    public static double redCloseCellX = 59.25, redCloseCellY = 56.2;
 
     public static double cellSwitchY = FieldLandmarks.FIELD_CENTER_INCHES; // the hive pivot line
     public static double cellSwitchBand = 6;  // inches past the line before switching Cells

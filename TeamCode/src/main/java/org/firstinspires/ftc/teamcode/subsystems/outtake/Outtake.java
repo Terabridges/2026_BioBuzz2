@@ -45,10 +45,6 @@ public class Outtake implements Subsystem {
     // without anything noticing: 30 deg/s ~ 2.5 deg. 15:40 TeleOp rlog (2026-12-09): turn rate under 30 deg/s
     // 82% of the time, median 34 deg/s while turning; every manual shot was fired under 6 deg/s.
     public static double autoShootMaxTurnDegPerSec = 35; // tried 30 and 25 (2026-12-09); team picked 35: ~3 deg
-    // Extra turret angle on blue only, degrees, positive = counterclockwise (left), like the D-pad trim.
-    // -3 = 3 deg right, added 2026-12-09 because blue shots went left (red looked fine). A stopgap: the
-    // cause (blue pose/heading, or the real Hive vs the CAD Cells) isn't known yet. Applies to TeleOp and autos.
-    public static double blueTurretOffsetDeg = -3;
     // TeleOp turret speed (servo units/s; 1.0 = 480 deg/s, the normal speed) while the robot is inside
     // TurretAim.cellSwitchBand (6 in. either side of the center line) and until the swing after a Cell switch
     // finishes. The switch itself happens as the robot leaves the band, so the band alone wouldn't slow the
@@ -228,10 +224,6 @@ public class Outtake implements Subsystem {
         return autonomousAiming || (isMovingSlowEnoughToAutoShoot() && isTurningSlowEnoughToAutoShoot());
     }
 
-    private double allianceTurretOffsetDeg() {
-        return aim.getAlliance() == Alliance.BLUE ? blueTurretOffsetDeg : 0;
-    }
-
     private boolean hasValidAutomaticShot() {
         return trackingEnabled && flywheelEnabled && shooter.getTargetRPM() > 0
                 && (!zoneRequired || aim.isInZone()) && aim.getCell() == targetCell;
@@ -262,7 +254,7 @@ public class Outtake implements Subsystem {
         TurretAim.Cell aimCell = aim.getCell();
         if (lastAimCell != null && aimCell != lastAimCell) cellSwingActive = true;
         lastAimCell = aimCell;
-        double turretAngle = aim.getTurretAngle() + Math.toRadians(turretOffsetDeg + allianceTurretOffsetDeg());
+        double turretAngle = aim.getTurretAngle() + Math.toRadians(turretOffsetDeg);
         if (!autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand())) {
             turret.aimAt(turretAngle, cellSwitchTurretVel);
         } else {
@@ -367,7 +359,6 @@ public class Outtake implements Subsystem {
         Logger.recordOutput("Aim/DistanceIn", aim.getDistance());
         Logger.recordOutput("Aim/TurretAngleDeg", Math.toDegrees(aim.getTurretAngle()));
         Logger.recordOutput("Aim/TurretOffsetDeg", turretOffsetDeg);
-        Logger.recordOutput("Aim/AllianceOffsetDeg", allianceTurretOffsetDeg());
         Logger.recordOutput("Aim/CellSwitchSlow", !autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand()));
         turret.logPsiKitData();
     }
