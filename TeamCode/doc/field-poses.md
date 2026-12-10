@@ -64,23 +64,22 @@ Audience/rear identify the two ends of each HIVE; rear is the official scoring s
 
 | Constant | X | Y |
 | --- | ---: | ---: |
-| `RED_HIVE_AUDIENCE_CELL_UP_AIM` | 58 | 54.95 |
-| `RED_HIVE_REAR_CELL_UP_AIM` | 58 | 86.55 |
-| `BLUE_HIVE_AUDIENCE_CELL_UP_AIM` | 83.5 | 54.95 |
-| `BLUE_HIVE_REAR_CELL_UP_AIM` | 83.5 | 86.55 |
+| `RED_HIVE_AUDIENCE_CELL_UP_AIM` | 58 | 54.93 |
+| `RED_HIVE_REAR_CELL_UP_AIM` | 58 | 86.57 |
+| `BLUE_HIVE_AUDIENCE_CELL_UP_AIM` | 83.5 | 54.93 |
+| `BLUE_HIVE_REAR_CELL_UP_AIM` | 83.5 | 86.57 |
 
-`HIVE_CELL_UP_AIM_HEIGHT_INCHES` is **59.5 inches above the tiles**.
+`HIVE_CELL_UP_AIM_HEIGHT_INCHES` is **59.47 inches above the tiles**.
 Pedro `Pose` holds the horizontal X/Y projection only; its heading is not height.
 
-Figure 9-10 gives a 25.5-inch HIVE centerline separation, so the
-X coordinates are 12.75 inches to either side of the field center. The official STEP CAD v26-27.2
-contains a raised red audience CELL. The midpoint of the inner opening boundary's
-bounds on its front rib is about 15.82 inches toward the audience from the frame
-center, at about 59.47 inches high. Using a 15.8-inch horizontal offset gives Y = 54.95 and
-height = 59.5. The other raised targets follow the structure's symmetry about
-the centered frame. These are calculated nominal targets, not published Pedro
-coordinates or calibrated shot solutions. Each HIVE has only one raised CELL
-at a time; choose the active end before aiming.
+The target lies halfway across and halfway up the clear opening on the front rib.
+The official STEP CAD v26-27.2 shows the red audience and blue rear CELLS raised.
+Rotating the other two CELLS into the raised position about their CAD pivots gives
+the same 15.82-inch offset from the field center toward the respective end wall.
+The code uses the nominal 25.5-inch HIVE centerline spacing from Figure 9-10,
+placing the X coordinates 12.75 inches on either side of center. This preserves
+the field mirror within 0.01 inches of the measured CAD opening centers.
+Each HIVE has only one raised CELL at a time.
 
 ## Official sources
 

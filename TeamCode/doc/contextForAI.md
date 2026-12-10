@@ -234,7 +234,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   fine. A stopgap: the mirror matches the CAD Cells, so the cause is more likely the blue pose/heading or the real
   Hive position. Check a blue rlog against a known robot position before trusting or growing it.
   **The team thinks the real field is a 180° rotation.** The TeleOp mirror still gives the same result: both
-  Cells (y 54.95 / 86.55), the shooting zones and the start corners are symmetric about x = 70.75 *and*
+  Cells (y 54.93 / 86.57), the shooting zones and the start corners are symmetric about x = 70.75 *and*
   y = 70.75, and close/far is picked from the robot's y. Mirror vs rotation only matters for one-sided things
   (Loading Zone / park, Garden, Flowers), and auto already rotates those.
 - **Wall gap rule:** every pose against a wall is moved *away* from it by `RobotGeometry.wall` (1 in.).
@@ -385,7 +385,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
 
 - `update(pose, velocity)` each loop → `getTurretAngle()` (robot frame, CCW+), `getDistance()` (the table
   input), `getCell()`, `isInZone()`.
-- **Red Cells: close (58, 54.95), far (58, 86.55)** (Panels; blue mirrored). Close/far picked from robot y
+- **Red Cells** at (58, 54.93) close and (58, 86.57) far (Panels, blue mirrored). Close/far picked from robot y
   with hysteresis (`cellSwitchY` 70.75 ± 6).
 - **Turret pivot is 0.748 in. behind the robot center**, centered side to side (robot 16.4 × 15.2 in.).
 - **Shoot on the move (lead):** aims at a virtual target = Cell − robot velocity × flight time, iterated 5×

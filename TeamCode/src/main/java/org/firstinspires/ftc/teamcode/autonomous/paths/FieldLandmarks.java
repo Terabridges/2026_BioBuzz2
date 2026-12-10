@@ -35,13 +35,13 @@ public final class FieldLandmarks {
     public static final Pose HIVE_FRAME_CENTER =
             new Pose(FIELD_CENTER_INCHES, FIELD_CENTER_INCHES);
 
-    /** Nominal height of the raised opening above the tiles. */
-    public static final double HIVE_CELL_UP_AIM_HEIGHT_INCHES = 59.5;
+    /** Height of the midpoint of the raised opening above the tiles. */
+    public static final double HIVE_CELL_UP_AIM_HEIGHT_INCHES = 59.47;
 
-    // Opening centers from official CAD v26-27.2, assuming the named CELL is fully raised.
+    // Front-rib opening midpoints from official CAD v26-27.2, with nominal left/right symmetry.
     // Only one CELL per alliance is raised at a time.
     private static final double HIVE_SIDE_OFFSET_INCHES = 12.75;
-    private static final double RAISED_CELL_END_OFFSET_INCHES = 15.8;
+    private static final double RAISED_CELL_END_OFFSET_INCHES = 15.82;
     public static final Pose RED_HIVE_AUDIENCE_CELL_UP_AIM =
             new Pose(FIELD_CENTER_INCHES - HIVE_SIDE_OFFSET_INCHES,
                     FIELD_CENTER_INCHES - RAISED_CELL_END_OFFSET_INCHES);
