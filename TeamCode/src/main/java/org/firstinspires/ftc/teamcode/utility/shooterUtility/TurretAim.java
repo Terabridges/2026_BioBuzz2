@@ -77,6 +77,7 @@ public class TurretAim {
     // right as it fired (2026-12-06 auto rlog: far-Cell shots started ~3° left while the turret caught up).
     private boolean leadAllowed = true;
     private Cell cell = null; // picked on the first update from which half the robot is on
+    private double robotY = Double.NaN; // from the last update that picks the Cell
 
     //---------------- Results ----------------
     private double turretX, turretY;
@@ -124,6 +125,7 @@ public class TurretAim {
      * @param vy      robot velocity along field y, inches per second
      */
     public void update(double x, double y, double heading, double vx, double vy) {
+        robotY = y;
         updateCell(y);
         updateAim(x, y, heading, vx, vy, true);
     }
@@ -260,6 +262,9 @@ public class TurretAim {
 
     /** True when the robot's center is in the shooting zone for the Cell being aimed at. */
     public boolean isInZone() { return inZone; }
+
+    /** Whether the robot is within cellSwitchBand of the Cell switch line (the band where the Cell can flip). */
+    public boolean isInCellSwitchBand() { return Math.abs(robotY - cellSwitchY) <= cellSwitchBand; }
 
     public double getTargetX() { return targetX; }
     public double getTargetY() { return targetY; }

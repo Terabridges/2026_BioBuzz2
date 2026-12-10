@@ -40,9 +40,9 @@ public class PickupMovementTest {
         when(follower.pose()).thenReturn(pickup);
     }
 
-    @Test public void gardenStrafesLeftOnceEvenWithThreeBallsAndSettlesAtThePickupPose() {
-        Pose retreat = new Pose(10, 21.5, 0);
-        when(spinner.getBallCount()).thenReturn(3);
+    @Test public void gardenStrafesLeftOnceWhenNotFullAndComesStraightBack() {
+        Pose retreat = new Pose(10, 21, 0);
+        when(spinner.getBallCount()).thenReturn(2);
         assertFalse(movement.canLeave(false, collection, PickupMovement.Location.GARDEN));
         verify(collection, never()).start();
         gardenAt(0);
@@ -64,6 +64,14 @@ public class PickupMovementTest {
         gardenAt(1500);
         assertTrue(movement.hasSettledAfterReturn());
         verify(follower, times(1)).hold(at(retreat));
+    }
+
+    @Test public void gardenNeverStrafesOnceFull() {
+        when(spinner.isFull()).thenReturn(true);
+        gardenAt(0);
+        gardenAt(750);
+        gardenAt(2000);
+        verify(follower, never()).hold(argThat(pose -> true));
     }
 
     @Test public void flowerWaitsForPickupProgressAndBoundsBothRetreatLegs() {

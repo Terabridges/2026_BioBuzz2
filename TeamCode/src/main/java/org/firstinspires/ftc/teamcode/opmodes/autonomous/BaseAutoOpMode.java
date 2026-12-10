@@ -33,6 +33,10 @@ import java.util.List;
  */
 public abstract class BaseAutoOpMode extends OpMode {
     private static final double PARK_DEADLINE_SECONDS = 27.5;
+    // On the timed park a lowered Flower ramp goes up this long after the park drive starts, the same delay
+    // FlowerRamp uses after leaving a Flower. It used to go up at once, while the robot was still at the
+    // Flower, and hit it (2026-12-09).
+    private static final double DEADLINE_PARK_RAMP_RAISE_SECONDS = 0.5;
     private static final boolean FLASH_LIGHTS_AFTER_PARK = true;
     private static final long PARK_LIGHT_COLOR_NANOS = 500_000_000L;
 
@@ -46,6 +50,8 @@ public abstract class BaseAutoOpMode extends OpMode {
     private boolean routineStopped;
     private boolean robotStopped;
     private boolean deadlineParking;
+    private boolean deadlineRampRaisePending;
+    private final ElapsedTime deadlineParkTimer = new ElapsedTime();
     private boolean started;
     private boolean failed;
     private final ElapsedTime autoTimer = new ElapsedTime();
@@ -79,6 +85,7 @@ public abstract class BaseAutoOpMode extends OpMode {
         routineStopped = false;
         robotStopped = false;
         deadlineParking = false;
+        deadlineRampRaisePending = false;
         started = false;
         failed = false;
         robot = null;
@@ -152,6 +159,9 @@ public abstract class BaseAutoOpMode extends OpMode {
                 try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Routine")) {
                     if (routine != null && !routine.isFinished()) routine.update();
                 }
+                if (deadlineRampRaisePending && deadlineParkTimer.seconds() >= DEADLINE_PARK_RAMP_RAISE_SECONDS) {
+                    raiseRampAfterDeadlinePark();
+                }
                 if (routine != null && executionMode() == AutoContext.Mode.PATH_TEST) {
                     updatePathTest(follower.pose(), routine);
                 }
@@ -183,13 +193,24 @@ public abstract class BaseAutoOpMode extends OpMode {
     }
 
     private void startDeadlinePark() {
-        routine.stop();
+        boolean rampDown = robot != null && !robotStopped && !robot.intake.ramp.isRampUp();
+        routine.stopForDeadlinePark();
         stopRobot();
         follower.stop();
         deadlineParking = true;
         routine = new FinishWithParkRoutine(
                 new AutoContext(config, follower, null, AutoContext.Mode.COMPETITION), new DoNothingRoutine());
         routine.start();
+        deadlineRampRaisePending = rampDown;
+        deadlineParkTimer.reset();
+    }
+
+    /** Raises the ramp the timed park left down. The Robot is stopped by then, so this writes the servos itself. */
+    private void raiseRampAfterDeadlinePark() {
+        deadlineRampRaisePending = false;
+        if (robot == null) return;
+        robot.intake.ramp.setRampUp();
+        robot.intake.ramp.update();
     }
 
     /**
@@ -246,6 +267,8 @@ public abstract class BaseAutoOpMode extends OpMode {
         if (routineStopped) return;
         routineStopped = true;
         try {
+            // A park that ends (or a Stop) before the delay still leaves the ramp up, as stop() always did
+            if (deadlineRampRaisePending) raiseRampAfterDeadlinePark();
             if (routine != null) routine.stop();
         } finally {
             try {

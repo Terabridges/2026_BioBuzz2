@@ -39,7 +39,21 @@ public class Outtake implements Subsystem {
     // Like the RPM and turret checks, it's checked at the start only; a dump that started keeps going. Autos
     // don't use it (setAutonomousAiming). 10 picked 2026-12-09 without shot data: in the 15:40 TeleOp rlog
     // most manual shots were from a stop and three at 13-17 in/s; median driving speed was ~3, p75 ~18.
-    public static double autoShootMaxSpeedInPerSec = 10;
+    public static double autoShootMaxSpeedInPerSec = 35; // tried 10, 7 and 15 (2026-12-09); team picked 35
+    // ...and turning slower than this (deg/s). The turret trails its command by ~70-100 ms, and the aim check
+    // looks at the command only (aimUsesEncoder off), so turning at w points the shot off by about w x 0.085 s
+    // without anything noticing: 30 deg/s ~ 2.5 deg. 15:40 TeleOp rlog (2026-12-09): turn rate under 30 deg/s
+    // 82% of the time, median 34 deg/s while turning; every manual shot was fired under 6 deg/s.
+    public static double autoShootMaxTurnDegPerSec = 35; // tried 30 and 25 (2026-12-09); team picked 35: ~3 deg
+    // Extra turret angle on blue only, degrees, positive = counterclockwise (left), like the D-pad trim.
+    // -3 = 3 deg right, added 2026-12-09 because blue shots went left (red looked fine). A stopgap: the
+    // cause (blue pose/heading, or the real Hive vs the CAD Cells) isn't known yet. Applies to TeleOp and autos.
+    public static double blueTurretOffsetDeg = -3;
+    // TeleOp turret speed (servo units/s; 1.0 = 480 deg/s, the normal speed) while the robot is inside
+    // TurretAim.cellSwitchBand (6 in. either side of the center line) and until the swing after a Cell switch
+    // finishes. The switch itself happens as the robot leaves the band, so the band alone wouldn't slow the
+    // swing. The full-speed swing to the other Cell snapped (2026-12-09). Autos keep full speed.
+    public static double cellSwitchTurretVel = 0.6; // 288 deg/s; 0.4 at first (2026-12-09)
     private static final double HOOD_DEADBAND = 0.002;
     private enum AutomaticFireRequest { NONE, AT_SPEED, AT_SETTLED_SPEED, WITHOUT_SPEED_CHECK }
 
@@ -60,6 +74,8 @@ public class Outtake implements Subsystem {
     private double hoodOffset;
     private double turretOffsetDeg;
     private double lastHood = Double.NaN;
+    private TurretAim.Cell lastAimCell;
+    private boolean cellSwingActive; // the turret is still swinging to the Cell just switched to
 
     // Per-shot logging (ShotDetector): only math on the RPM already measured, no hardware calls
     public static double shotTailMs = 300; // balls already on their way still count after feeding stops
@@ -195,9 +211,22 @@ public class Outtake implements Subsystem {
         return v == null ? 0 : Math.hypot(v.vx, v.vy);
     }
 
-    /** TeleOp auto shoot waits until the robot is under autoShootMaxSpeedInPerSec; autos skip this check. */
+    /** Robot turn rate in degrees/s (either direction), or 0 without a motion source. */
+    public double getRobotTurnRateDeg() {
+        Velocity v = velocity == null ? null : velocity.get();
+        return v == null ? 0 : Math.abs(Math.toDegrees(v.omega));
+    }
+
+    public boolean isMovingSlowEnoughToAutoShoot() { return getRobotSpeed() <= autoShootMaxSpeedInPerSec; }
+    public boolean isTurningSlowEnoughToAutoShoot() { return getRobotTurnRateDeg() <= autoShootMaxTurnDegPerSec; }
+
+    /** TeleOp auto shoot waits until the robot is under both limits; autos skip this check. */
     public boolean isSlowEnoughToAutoShoot() {
-        return autonomousAiming || getRobotSpeed() <= autoShootMaxSpeedInPerSec;
+        return autonomousAiming || (isMovingSlowEnoughToAutoShoot() && isTurningSlowEnoughToAutoShoot());
+    }
+
+    private double allianceTurretOffsetDeg() {
+        return aim.getAlliance() == Alliance.BLUE ? blueTurretOffsetDeg : 0;
     }
 
     private boolean hasValidAutomaticShot() {
@@ -224,7 +253,17 @@ public class Outtake implements Subsystem {
                 lastHood = wantedHood;
             }
         }
-        turret.aimAt(aim.getTurretAngle() + Math.toRadians(turretOffsetDeg));
+        TurretAim.Cell aimCell = aim.getCell();
+        if (lastAimCell != null && aimCell != lastAimCell) cellSwingActive = true;
+        lastAimCell = aimCell;
+        double turretAngle = aim.getTurretAngle() + Math.toRadians(turretOffsetDeg + allianceTurretOffsetDeg());
+        if (!autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand())) {
+            turret.aimAt(turretAngle, cellSwitchTurretVel);
+        } else {
+            turret.aimAt(turretAngle);
+        }
+        // Not isTurretAtTarget: while tracking, the target moves a little every loop
+        if (cellSwingActive && turret.getRemainingMoveDeg() <= 2) cellSwingActive = false;
 
         // RPM normally dips during feeding. Check it again only when starting another dump.
         if (automaticRequest == AutomaticFireRequest.NONE || ballCount < 1 || !hasValidAutomaticShot()) {
@@ -310,6 +349,8 @@ public class Outtake implements Subsystem {
         Logger.recordOutput("Aim/DistanceIn", aim.getDistance());
         Logger.recordOutput("Aim/TurretAngleDeg", Math.toDegrees(aim.getTurretAngle()));
         Logger.recordOutput("Aim/TurretOffsetDeg", turretOffsetDeg);
+        Logger.recordOutput("Aim/AllianceOffsetDeg", allianceTurretOffsetDeg());
+        Logger.recordOutput("Aim/CellSwitchSlow", !autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand()));
         turret.logPsiKitData();
     }
 

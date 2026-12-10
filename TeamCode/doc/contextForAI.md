@@ -225,6 +225,14 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   V–Z → x 22.75…118.75, rows 1–5 → y 22.75…118.75, center (70.75, 70.75).
 - **Red ↔ blue** in TeleOp and `TurretAim` is a **mirror across x = 70.75** (`x → 141.5 − x`, heading → π − heading),
   so a close Cell stays close. Auto routes use `FieldPoses.rotateForOppositeAlliance` (180° about the center).
+  **Turret speed at the Cell switch (TeleOp):** `Outtake.cellSwitchTurretVel` 0.6 (288°/s; 0.4 at first, normal 1.0 = 480°/s)
+  while the robot is within `TurretAim.cellSwitchBand` (±6 in.) of the center line, and until the swing after
+  a Cell switch is within 2° of its target (the switch happens as the robot leaves the band). Added 2026-12-09:
+  the full-speed swing snapped. Autos keep full speed. rlog `Aim/CellSwitchSlow`. Untried.
+  **Blue turret offset:** `Outtake.blueTurretOffsetDeg` (−3 = 3° right, Panels; TeleOp and autos, on top of the
+  D-pad trim; rlog `Aim/AllianceOffsetDeg`). Added 2026-12-09 because blue shots went left while red looked
+  fine. A stopgap: the mirror matches the CAD Cells, so the cause is more likely the blue pose/heading or the real
+  Hive position. Check a blue rlog against a known robot position before trusting or growing it.
   **The team thinks the real field is a 180° rotation.** The TeleOp mirror still gives the same result: both
   Cells (y 54.95 / 86.55), the shooting zones and the start corners are symmetric about x = 70.75 *and*
   y = 70.75, and close/far is picked from the robot's y. Mirror vs rotation only matters for one-sided things
@@ -254,6 +262,10 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   it used to count two neighbouring blocked beams as one ball while the spinner ran. With sensor 2 gone that
   merged beams 3 and 4, so a full robot read 2 whenever the spinner turned (including FULL's 30% hold), and the
   light dropped from green (fixed 2026-12-09, untried on the robot).
+  **Beam 1 only counts after staying blocked `Spinner.beam1HoldSeconds` (0.25 s, Panels; also for
+  `areAllBeamsBlocked`).** *Why:* the 3rd ball rolling past beam 1 to slot 2 blocks it 30–150 ms while beams 3
+  and 4 are already blocked; a real 4th ball blocks it 0.5 s or more (2026-12-09 TeleOp rlogs). Before the hold,
+  a pass flashed the light green for a moment, and the Flower pickup could stop the intake mid-pass.
 
 ### Shooter (`Shooter`)
 
@@ -466,11 +478,15 @@ code, and ask before assigning empty buttons.
   `rpmTolerance` (50), and turret within `turretToleranceDeg` (9°, command only; **autos use
   `autoTurretToleranceDeg`, 4°** (2.5 until 2026-12-08: the turret stops ~3° short moving up into place), via `setAutonomousAiming`. If the turret never gets that close the shot
   waits until `ShootAction` times out and skips), and **in TeleOp only, robot speed ≤
-  `Outtake.autoShootMaxSpeedInPerSec` (10 in/s, Pinpoint velocity; added 2026-12-09, untried; telemetry
-  "waiting: robot too fast")**. **Then it dumps every ball** without rechecking RPM/turret/speed (RPM dips after
+  `Outtake.autoShootMaxSpeedInPerSec` (35 in/s, team's pick; 10, 7 and 15 tried first, Pinpoint velocity; added 2026-12-09, untried; telemetry
+  "waiting: robot too fast") and turn rate ≤ `Outtake.autoShootMaxTurnDegPerSec` (35°/s, team's pick; 30 and 25 tried first, untried;
+  "waiting: turning too fast")**. *Why a turn limit:* the turret trails its command ~85 ms and the aim check uses the
+  command only, so turning at ω points the shot ~ω × 0.085 s off unnoticed (35°/s ≈ 3°). **Then it dumps every ball** without rechecking RPM/turret/speed (RPM dips after
   each ball), until empty, out of zone, target switched, or off. *Why the speed limit:* the team wants auto
   shoot to fire only when nearly stopped. 10 is a guess with no shot data behind it (15:40 rlog: most manual
-  shots from a stop, three at 13–17 in/s); tune it in Panels.
+  shots from a stop, three at 13–17 in/s); tune it in Panels. 15:40 TeleOp rlog, over the whole match: speed median 5.7 in/s,
+  p75 20, p90 33, p99 50 (58% of the time at ≤ 10 in/s); turn rate median 2°/s, p75 12, p90 70, p99 190
+  (82% of the time ≤ 30°/s; median 34°/s while actually turning); all 21 manual shots under 6°/s.
 - **Manual shot (hold Y):** turns the flywheel on and starts firing once RPM is within tolerance **and the
   turret is within `manualTurretToleranceDeg` (**40°**, command only)**; then it fires until Y is let go
   (neither rechecked). Ignores ball count and zone. Telemetry shows what it's waiting on. *Why 40°, looser than
@@ -500,13 +516,29 @@ code, and ask before assigning empty buttons.
 - **Registered:** **Two Tip** (red, audience side): shoot preload → Garden collect → cross field → shoot →
   rear Flower collect → shoot → park, with stall-protected paths and shimmies while collecting. Every other
   slot is Do Nothing. `ShootPreloadRoutine` exists but isn't registered; Auto Preload Test runs the actions.
+- **Two Tip Hive checks (HuskyLens, `hiveDetectionEnabled`):** after the Garden, check the opposite-side tags.
+  Seen means the preload tipped the Hive, so the Garden shot goes to the opposite side. Not seen means it
+  missed: drive back and shoot the Garden balls at the start side. Two Tip Plus then checks the starting-side
+  tags after the Side Flower to choose that shot's side, **unless the Garden check already sent it back to the
+  start side**: then it skips that check and shoots on the opposite side (`skipStartSideHiveCheck`, 2026-12-09:
+  the start-side retry plus the second check made the final Side Flower pickup run out of auto time).
 - **`AutoRoutine`:** nonblocking `start/update/stop`, `result()`. **Routines must not call `follower.update()`
   or `robot.update()`** — `BaseAutoOpMode` does. Mechanism steps go through
   `context.mechanismAction(robot -> ...)` so Path Test can skip them; such routines need `requiresRobot = true`.
+- **Flower ramp:** lowered before a Flower grab (`FlowerRamp.lower`). Every way out of a Flower calls
+  `scheduleRaise`, which raises it 0.5 s later while the robot drives off; `TO_PARK` waits for that raise.
+  **Timed park** (`BaseAutoOpMode`, 27.5 s, competition autos): ends the routine with `stopForDeadlinePark()`,
+  which leaves a lowered ramp down, then raises it 0.5 s into the park drive. Until 2026-12-09 it used `stop()`,
+  which raised the ramp at once while still at the Flower and hit it. `stop()` (Driver Station Stop, failures)
+  still raises at once.
 - Actions: `ShootAction` (spin up, wait for ready, feed a batch; ball count = done), `CollectAction` (collect to
-  a ball count; Garden and Flower pickups finish once full = 3 beams = 4 balls. If a pickup stalls first,
-  `PickupMovement` makes one reset move (Garden: strafe 1.5 in. left; Flower: back 1 in.) and returns. Garden
-  used to wait for that move even when already full, which was dropped 2026-12-09 once the count was fixed), `EnableShootingAction` (aim + spin up continuously).
+  a ball count; full = 3 beams = 4 balls). **Garden and Flower pickups finish once full has held for
+  `CollectAction.FULL_CONFIRM_SECONDS` (0.15 s; briefly 0.25 on 2026-12-09, lowered again once the beam 1
+  hold added 0.25 s before full can read)**, even mid-move; Flower shuts the intake
+  off during that wait, Garden keeps it at hold power. `PickupMovement` makes one reset move and comes straight
+  back: **Garden strafes 1 in. left if not full 0.75 s after collecting starts** (team's design, 2026-12-09; it
+  used to be 1.5 in., on the count stalling, and also ran when already full); Flower backs up 1 in. when the
+  count stops rising for 0.75 s, `EnableShootingAction` (aim + spin up continuously).
 - **Preload and standard after-path shots share a 0.5 s delay** (Panels `ShootAction.postPathDelaySeconds`).
   During spin-up, preload also waits for the flywheel to stay within `Outtake.rpmTolerance` (50 RPM) for
   `Shooter.shotSettleTimeMs` (150 ms). Leaving the RPM window restarts the settling period. The preload's

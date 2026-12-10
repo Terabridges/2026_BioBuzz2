@@ -23,6 +23,13 @@ public interface AutoRoutine {
     void start();
     void update();
     void stop();
+
+    /**
+     * Stop for the timed park (BaseAutoOpMode). Like stop, but leaves a lowered Flower ramp down: the robot may
+     * still be at a Flower, and raising the ramp there hits it. The OpMode raises it once the park drive has
+     * pulled away.
+     */
+    default void stopForDeadlinePark() { stop(); }
     Result result();
     String state();
 

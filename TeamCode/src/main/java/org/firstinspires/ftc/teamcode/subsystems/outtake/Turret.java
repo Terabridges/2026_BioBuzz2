@@ -185,6 +185,11 @@ public class Turret implements Subsystem {
         moveTurret(positionFor(angleRad, turretCurrentPos));
     }
 
+    /** Like aimAt, at vel servo units per second (1.0 = 480 deg/s, the default). */
+    public void aimAt(double angleRad, double vel){
+        moveTurret(positionFor(angleRad, turretCurrentPos), vel);
+    }
+
     public double positionFor(double angleRad, double fromPos){
         double fromStartDeg = Math.toDegrees(TurretAim.wrapAngle(angleRad - Math.toRadians(turretStartAngleDeg)));
         double base = turretStartPos + turretDirection * fromStartDeg / turretRangeDeg;
@@ -211,6 +216,11 @@ public class Turret implements Subsystem {
     }
 
     public double getTurretTargetPos(){return turretTargetPos;}
+
+    /** How far the commanded position still has to go to reach the target, degrees. */
+    public double getRemainingMoveDeg(){
+        return Math.abs(turretTargetPos - turretCurrentPos) * turretRangeDeg;
+    }
 
     public boolean isTurretAtTarget(){
         return turretCurrentPos == turretTargetPos;

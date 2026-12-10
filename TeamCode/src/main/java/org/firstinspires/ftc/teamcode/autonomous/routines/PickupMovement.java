@@ -7,10 +7,14 @@ import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
-/** A single reset move and return after pickup progress stalls. */
+/**
+ * One reset move and return during a pickup. Garden: if not full 0.75 s after collecting starts, strafe 1 in.
+ * left and straight back. Flower: if the count stops rising for 0.75 s, back up 1 in. and return. The pickup
+ * itself (CollectAction) finishes as soon as the robot is full, even mid-move.
+ */
 final class PickupMovement {
     enum Location {
-        GARDEN(0, 1.5, 250_000_000L),
+        GARDEN(0, 1.0, 250_000_000L), // 1.5 in. until 2026-12-09
         FLOWER(-1.0, 0, 300_000_000L);
 
         final double forwardInches;
@@ -95,6 +99,14 @@ final class PickupMovement {
         long now = nanoTime.getAsLong();
         switch (phase) {
             case COLLECTING:
+                if (location == Location.GARDEN) {
+                    // Not on the count stalling: a Garden that isn't full after 0.75 s gets its strafe
+                    if (!spinner.isFull() && now - phaseStarted >= RETRY_DELAY_NANOS) {
+                        follower.hold(resetPose);
+                        advanceTo(Phase.MOVING_OUT, now);
+                    }
+                    break;
+                }
                 int count = spinner.getBallCount();
                 if (count > highestCount || (location == Location.FLOWER && spinner.areAllBeamsBlocked())) {
                     highestCount = Math.max(count, highestCount);

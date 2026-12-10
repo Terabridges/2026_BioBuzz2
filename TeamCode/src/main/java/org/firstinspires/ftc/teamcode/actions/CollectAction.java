@@ -16,6 +16,10 @@ public final class CollectAction implements Action {
     private boolean targetReached;
     private Result result = Result.READY;
 
+    /** How long autos wait for a full load to stay full before the pickup finishes. Briefly 0.25 on 2026-12-09,
+     *  back to 0.15 once Spinner's 0.25 s beam 1 hold made a passing ball stop reading as full. */
+    public static final double FULL_CONFIRM_SECONDS = 0.15;
+
     public CollectAction(Intake intake, int targetCount, double timeoutSeconds) {
         this(intake, targetCount, timeoutSeconds, 0);
     }
@@ -25,9 +29,9 @@ public final class CollectAction implements Action {
     }
 
     /**
-     * Collects until full (all three beams = 4 balls), keeping the intake running. Until 2026-12-09 it also waited
-     * for PickupMovement's corner retry to finish even when already full, because the old straddle rule couldn't
-     * be trusted to read full; now a full robot finishes at once. The retry still runs if pickup stalls first.
+     * Collects until full (all three beams = 4 balls) has held for fullDelaySeconds, keeping the intake running.
+     * Until 2026-12-09 it also waited for PickupMovement's strafe even when already full. PickupMovement now
+     * strafes only when not full after 0.75 s, and this finishes as soon as the load is confirmed, even mid-strafe.
      */
     public static CollectAction forGarden(Intake intake, double timeoutSeconds, double fullDelaySeconds) {
         return new CollectAction(intake, Spinner.MAX_BALLS, timeoutSeconds, fullDelaySeconds, false);

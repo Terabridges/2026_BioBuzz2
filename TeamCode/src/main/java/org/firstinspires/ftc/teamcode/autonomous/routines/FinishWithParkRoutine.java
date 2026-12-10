@@ -68,6 +68,12 @@ public final class FinishWithParkRoutine implements AutoRoutine {
         if (!isFinished()) result = Result.CANCELLED;
     }
 
+    @Override public void stopForDeadlinePark() {
+        machine.stop();
+        precedingRoutine.stopForDeadlinePark();
+        if (!isFinished()) result = Result.CANCELLED;
+    }
+
     @Override public Result result() { return result; }
     @Override public boolean isParking() { return machine.getState() == State.PARKING; }
     @Override public boolean hasParked() { return machine.getState() == State.DONE; }

@@ -125,9 +125,11 @@ public final class ThreeTipRoutine implements AutoRoutine {
         preloadShot = context.mechanismAction(robot -> ShootAction.preload(robot.outtake, robot.intake, () -> true, 5.0));
         shoot = context.mechanismAction(robot -> ShootAction.afterPath(robot.outtake, robot.intake, 5.0, false));
         gardenCollect = context.mechanismAction(robot ->
-                CollectAction.forGarden(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15));
+                CollectAction.forGarden(robot.intake, COLLECTION_TIMEOUT_SECONDS,
+                        CollectAction.FULL_CONFIRM_SECONDS));
         flowerCollect = context.mechanismAction(robot ->
-                CollectAction.forFlower(robot.intake, COLLECTION_TIMEOUT_SECONDS, 0.15));
+                CollectAction.forFlower(robot.intake, COLLECTION_TIMEOUT_SECONDS,
+                        CollectAction.FULL_CONFIRM_SECONDS));
 
         machine = buildMachine();
     }
@@ -407,6 +409,20 @@ public final class ThreeTipRoutine implements AutoRoutine {
     }
 
     @Override public void stop() {
+        stopActions();
+        if (!isFinished()) {
+            flowerRamp.raise();
+            result = Result.CANCELLED;
+        }
+    }
+
+    /** Leaves the ramp as it is; BaseAutoOpMode raises it once the park drive has left the Flower. */
+    @Override public void stopForDeadlinePark() {
+        stopActions();
+        if (!isFinished()) result = Result.CANCELLED;
+    }
+
+    private void stopActions() {
         machine.stop();
         pickupMovement.stop();
         preloadShot.stop();
@@ -416,10 +432,6 @@ public final class ThreeTipRoutine implements AutoRoutine {
         if (farRearFlowerApproach != null) farRearFlowerApproach.stop();
         if (gardenApproach != null) gardenApproach.stop();
         if (sideFlowerApproach != null) sideFlowerApproach.stop();
-        if (!isFinished()) {
-            flowerRamp.raise();
-            result = Result.CANCELLED;
-        }
     }
 
     @Override public Result result() { return result; }

@@ -492,6 +492,14 @@ public class MechanismLifecycleTest {
         blockedBeams.add("distance_1");
         blockedBeams.add("distance_3");
         blockedBeams.add("distance_4");
+        // A ball just reaching beam 1 doesn't count yet (Spinner.beam1HoldSeconds): it may be rolling past
+        for (int sample = 0; sample < 7; sample++) intake.update();
+        assertEquals(2, intake.spinner.getBallCount());
+        collect.update();
+        intake.updateCommands(false);
+        assertEquals(Intake.Mode.INTAKING, intake.getMode());
+
+        Thread.sleep(275);
         for (int sample = 0; sample < 7; sample++) intake.update();
         // One ball per blocked beam, even with the spinner running (it read 2 before the 2026-12-09 fix)
         assertEquals(3, intake.spinner.getBallCount());
@@ -511,6 +519,7 @@ public class MechanismLifecycleTest {
         assertTrue(powers.get("spinner") > 0);
 
         blockedBeams.add("distance_1");
+        Thread.sleep(275);
         intake.update();
         collect.update();
         intake.updateCommands(false);

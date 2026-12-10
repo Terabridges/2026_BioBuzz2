@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.subsystems.intake;
 
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -11,6 +12,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Subsystem;
 import org.firstinspires.ftc.teamcode.utility.DigitalModeCache;
 import org.firstinspires.ftc.teamcode.utility.intakeUtility.RealTimeBallFilter;
 
+@Configurable
 public class Spinner implements Subsystem {
 
     //---------------- Hardware ----------------
@@ -28,6 +30,11 @@ public class Spinner implements Subsystem {
     private int ballCount = 0;
     private double spinnerPow = 0.0;
     private boolean allBeamsBlocked;
+    // Beam 1 counts only once it has stayed blocked this long. The 3rd ball rolling past beam 1 on its way to
+    // slot 2 blocks it for 30-150 ms; a 4th ball sitting there blocks it for 0.5 s or more (2026-12-09 TeleOp
+    // rlogs). Without the hold, a pass could win the 7-sample vote and flash the light green, and the Flower
+    // pickup (which stops the intake when all beams read blocked) could stop it mid-pass.
+    public static double beam1HoldSeconds = 0.25;
 
     private final ElapsedTime sensor1Timer = new ElapsedTime();
     private final ElapsedTime sensor4Timer = new ElapsedTime();
@@ -95,7 +102,9 @@ public class Spinner implements Subsystem {
 
     private final RealTimeBallFilter ballFilter = new RealTimeBallFilter();
     public void updateBallCount() {
-        boolean s1 = isSensor1Broken();
+        boolean beam1 = isSensor1Broken();
+        if (!beam1) sensor1HoldTimer.reset();
+        boolean s1 = beam1 && sensor1HoldTimer.seconds() >= beam1HoldSeconds;
         boolean s3 = isSensor3Broken();
         boolean s4 = isSensor4Broken();
         allBeamsBlocked = s1 && s3 && s4;
