@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.subsystems;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -296,10 +297,16 @@ public class MechanismLifecycleTest {
         Intake intake = new Intake(map);
         intake.init();
         Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        outtake.shooter = spy(outtake.shooter);
+        doReturn(true).when(outtake.shooter).isAtRPM(anyDouble());
         ShootAction shot = new ShootAction(outtake, intake, () -> true, 5, true);
         shot.start();
         shot.update();
         assertEquals(Action.Result.RUNNING, shot.result());
+        outtake.updateShooting(0);
+        assertTrue(outtake.isReadyToFire());
+        assertFalse(outtake.isAutomaticFiring());
 
         Thread.sleep(225);
         shot.update();
@@ -399,30 +406,45 @@ public class MechanismLifecycleTest {
         }
     }
 
-    @Test public void shootingFinishesAfterConfirmedEmptyAndKeepsSpinupEnabled() throws InterruptedException {
+    @Test public void shootingFeedsThroughBlindSlotThenFinishesAfterConfirmedEmpty() throws InterruptedException {
         Intake intake = new Intake(map);
         intake.init();
         Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        outtake.shooter = spy(outtake.shooter);
+        doReturn(true).when(outtake.shooter).isAtRPM(anyDouble());
         ShootAction shot = new ShootAction(outtake, intake, () -> true, 5);
         shot.start();
         shot.update();
         assertFalse(shot.isFinished()); // Empty before feeding is not a completed shot.
         intake.spinner.setBallCount(1);
         outtake.updateShooting(1);
-        flywheelVelocity = outtake.shooter.RPMToVel(outtake.shooter.getTargetRPM());
-        outtake.shooter.update();
-        outtake.updateShooting(1);
         shot.update();
         assertTrue(outtake.isFiring());
 
         intake.spinner.setBallCount(0);
         shot.update();
+        outtake.updateShooting(intake.spinner.getBallCount());
+        intake.updateCommands(outtake.isFiring());
+        intake.update();
+        assertEquals(Intake.Mode.FIRING, intake.getMode());
+        assertTrue(powers.get("spinner") > 0);
         assertFalse(shot.isFinished());
+
+        // The ball reaches the next beam before empty confirmation finishes.
+        intake.spinner.setBallCount(1);
+        shot.update();
+        outtake.updateShooting(intake.spinner.getBallCount());
+        assertTrue(outtake.isAutomaticFiring());
+
+        intake.spinner.setBallCount(0);
+        shot.update();
         Thread.sleep(225);
         shot.update();
 
         assertEquals(Action.Result.SUCCEEDED, shot.result());
         assertFalse(outtake.isFiring());
+        assertIntakeStopped();
         assertTrue(outtake.isFlywheelEnabled());
     }
 

@@ -111,8 +111,12 @@ public final class ShootAction implements Action {
         }
 
         // Outtake owns the readiness checks and retains the feed latch across normal RPM dips.
-        if (!feedingAllowed.getAsBoolean()) outtake.stopFiring();
-        else if (pastTimeout) outtake.requestFireWithoutSpeedCheck();
+        if (!feedingAllowed.getAsBoolean()) {
+            outtake.stopFiring();
+            return;
+        }
+        outtake.setConfirmingEmpty(machine.getState() == Phase.CONFIRMING_EMPTY);
+        if (pastTimeout) outtake.requestFireWithoutSpeedCheck();
         else if (preload) outtake.requestFireAtSettledSpeed();
         else outtake.requestFire();
     }

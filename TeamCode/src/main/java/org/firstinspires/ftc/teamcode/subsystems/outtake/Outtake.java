@@ -67,6 +67,7 @@ public class Outtake implements Subsystem {
     private boolean autonomousAiming; // set by setAutonomousAiming
     private boolean flywheelEnabled;
     private AutomaticFireRequest automaticRequest = AutomaticFireRequest.NONE;
+    private boolean confirmingEmpty;
     private boolean manualRequested;
     private boolean automaticFiring;
     private boolean manualFiring;
@@ -167,12 +168,16 @@ public class Outtake implements Subsystem {
 
     public void requestFireAtSettledSpeed() { automaticRequest = AutomaticFireRequest.AT_SETTLED_SPEED; }
 
-    /** Preload fallback still checks for balls, a valid target Cell, and turret alignment. */
+    /** Preload fallback skips the speed check for starting feed. */
     public void requestFireWithoutSpeedCheck() { automaticRequest = AutomaticFireRequest.WITHOUT_SPEED_CHECK; }
+
+    /** Let an active automatic feed continue while the shot action checks for a sustained empty reading. */
+    public void setConfirmingEmpty(boolean confirmingEmpty) { this.confirmingEmpty = confirmingEmpty; }
 
     public void stopFiring() {
         automaticRequest = AutomaticFireRequest.NONE;
         automaticFiring = false;
+        confirmingEmpty = false;
     }
 
     public void setManualFireRequested(boolean requested) { manualRequested = requested; }
@@ -265,11 +270,13 @@ public class Outtake implements Subsystem {
         // Not isTurretAtTarget: while tracking, the target moves a little every loop
         if (cellSwingActive && turret.getRemainingMoveDeg() <= 2) cellSwingActive = false;
 
-        // RPM normally dips during feeding. Check it again only when starting another dump.
-        if (automaticRequest == AutomaticFireRequest.NONE || ballCount < 1 || !hasValidAutomaticShot()) {
+        // An active batch keeps feeding during empty confirmation so a ball can cross the unsensed slot.
+        boolean canFeed = ballCount > 0 || (automaticFiring && confirmingEmpty);
+        if (automaticRequest == AutomaticFireRequest.NONE || !canFeed || !hasValidAutomaticShot()) {
             automaticFiring = false;
         } else if (!automaticFiring && isReadyForRequestedSpeed() && turret.isTurretNearTarget(fireTurretToleranceDeg())
                 && isSlowEnoughToAutoShoot()) {
+            // RPM normally dips during feeding. Check it again only when starting another dump.
             automaticFiring = true;
         }
         if (!manualRequested || !flywheelEnabled || shooter.getTargetRPM() <= 0) {
