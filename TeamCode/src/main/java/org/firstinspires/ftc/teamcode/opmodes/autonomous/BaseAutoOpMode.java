@@ -235,7 +235,10 @@ public abstract class BaseAutoOpMode extends OpMode {
             Logger.recordOutput("Robot/Speed", Math.hypot(velocity.vx, velocity.vy));
             Logger.recordOutput("Robot/TurnRateDeg", Math.toDegrees(velocity.omega));
         }
-        if (robot != null) robot.outtake.logPsiKitData();
+        if (robot != null) {
+            robot.outtake.logPsiKitData();
+            robot.intake.logPsiKitData();
+        }
     }
 
     private void stopAfterFailure(RuntimeException failure) {

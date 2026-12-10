@@ -121,6 +121,7 @@ public class Shooter implements Subsystem {
     private double flywheelOffset = 0;
     private double hoodOffset = 0;
     private double newRPM = flywheelTargetRPM + flywheelOffset;
+    private double lastCompensation = 1.0; // batteryCompensation() as last applied, for the log
 
 
     // Diagnostic heartbeat counter
@@ -291,7 +292,8 @@ public class Shooter implements Subsystem {
         double requestedPower = flywheelPID.calculate(currentRPM, targetRPM); // Always run, keeps PID state current
 
         recoveryBoostActive = recoveryBoostEnabled && targetRPM - currentRPM > recoveryBandRPM;
-        double pidPower = util.clamp(requestedPower * batteryCompensation(), 0, flywheelMaxPower);
+        lastCompensation = batteryCompensation();
+        double pidPower = util.clamp(requestedPower * lastCompensation, 0, flywheelMaxPower);
         // Never less than the PID asks for: on spin-up from 0 the PID wants full power, so keep that
         flywheelPow = recoveryBoostActive
                 ? Math.max(pidPower, Math.min(recoveryBoostPower, flywheelMaxPower))
@@ -481,6 +483,14 @@ public class Shooter implements Subsystem {
         Logger.recordOutput("Shooter/Power", flywheelPow);
         Logger.recordOutput("Shooter/RecoveryBoost", recoveryBoostActive);
         Logger.recordOutput("Shooter/NearTargetCap", nearTargetCapActive);
+        // Setpoints and battery every loop, so each shot's settings are in the log (StreamMan reads them to
+        // compare shots): the target the PID chased, the hood position, and the battery level and the
+        // compensation factor applied to power. No hardware reads: the voltage is the cached one (refreshed
+        // every voltageRefreshMs); PsiKit stores a value only when it changes.
+        Logger.recordOutput("Shooter/TargetRPM", newRPM);
+        Logger.recordOutput("Shooter/HoodPos", hoodPos);
+        Logger.recordOutput("Shooter/BatteryV", Double.isFinite(cachedBatteryVoltage) ? cachedBatteryVoltage : Double.NaN);
+        Logger.recordOutput("Shooter/VoltageComp", lastCompensation);
 
         if (hoodChanged){
             setHood(hoodPos);

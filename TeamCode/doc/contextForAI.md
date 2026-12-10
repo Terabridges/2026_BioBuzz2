@@ -266,6 +266,9 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   `areAllBeamsBlocked`).** *Why:* the 3rd ball rolling past beam 1 to slot 2 blocks it 30–150 ms while beams 3
   and 4 are already blocked; a real 4th ball blocks it 0.5 s or more (2026-12-09 TeleOp rlogs). Before the hold,
   a pass flashed the light green for a moment, and the Flower pickup could stop the intake mid-pass.
+- **`Intake.logPsiKitData()`** (called next to `outtake.logPsiKitData()` in MainTeleOp and `BaseAutoOpMode`):
+  `Intake/Mode`, `Intake/SpinnerPower`, `Intake/TransferPower`, `Intake/BlockerOpen`, `Intake/BallCount`,
+  `Intake/FirePower`. The switch to FIRING is the only feed timing the robot has (no beam separates the balls).
 
 ### Shooter (`Shooter`)
 
@@ -305,7 +308,10 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   `recoveryBoostPower` (0.8) if the PID asks for less. At 1.0 it overshot after 4-ball dumps.
 - `isAtRPM(tol)`; `isShotSpeedSettled()` (in the window for `shotSettleTimeMs`, used by Test Shot and auto preloads).
 - **Hood** servo 0.39–0.82, `init()` sets 0.76. A higher position raises the hood.
-- Logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost`, `Shooter/NearTargetCap` every loop.
+- Logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost`, `Shooter/NearTargetCap`, and the setpoints
+  `Shooter/TargetRPM` (target + offset, what the PID chases), `Shooter/HoodPos`, `Shooter/BatteryV` (the cached
+  level) and `Shooter/VoltageComp` (the factor applied to power) every loop. StreamMan (the shot-video tool,
+  `Terabridges/StreamMan`) reads them to compare shots by their settings.
 - **Shot tables:** `utility/shooterUtility/ShooterData` (FTCLib `InterpLUT`, distance in inches → RPM, hood,
   flight time). **`ShooterData.java` is the source of truth; the user hand-tunes rows**, so read the file rather
   than copying values here. Current RPM/hood rows are the teammate's retune (git `b7def4a`, 22.6–87.5 in.,

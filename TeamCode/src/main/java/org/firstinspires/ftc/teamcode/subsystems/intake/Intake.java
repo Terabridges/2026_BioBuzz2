@@ -105,6 +105,22 @@ public class Intake implements Subsystem {
         }
     }
 
+    //---------------- Logging ----------------
+    /**
+     * Feed state every loop. The switch to FIRING is the moment feeding starts (the robot's only feed timing:
+     * the balls touch, so no beam separates them), and the powers show what each motor was asked for.
+     * StreamMan lines these up with video of the shots.
+     */
+    @Override
+    public void logPsiKitData() {
+        Logger.recordOutput("Intake/Mode", mode.name());
+        Logger.recordOutput("Intake/SpinnerPower", spinner.getSpinnerPow());
+        Logger.recordOutput("Intake/TransferPower", transfer.getTransferPow());
+        Logger.recordOutput("Intake/BlockerOpen", transfer.isBlockerOpen());
+        Logger.recordOutput("Intake/BallCount", spinner.getBallCount());
+        Logger.recordOutput("Intake/FirePower", firePower);
+    }
+
     //---------------- Interface Methods ----------------
     @Override
     public void init(){

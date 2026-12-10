@@ -202,6 +202,7 @@ public class MainTeleOp extends OpMode {
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/OuttakeLog")) {
             robot.outtake.logPsiKitData(); // Turret commanded vs encoder, firing flags
+            robot.intake.logPsiKitData(); // Feed mode and powers
             logMotion();
         }
         try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Telemetry")) {

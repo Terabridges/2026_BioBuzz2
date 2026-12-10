@@ -80,6 +80,8 @@ public class Spinner implements Subsystem {
     public boolean isSensor4Broken() { return sensor4.getState(); }
 
     public int getBallCount() { return ballCount; }
+    /** Power last requested (written in update()). */
+    public double getSpinnerPow() { return spinnerPow; }
     public void setBallCount(int count) { this.ballCount = Math.max(0, Math.min(MAX_BALLS, count)); }
     public boolean isFull() { return ballCount >= MAX_BALLS; }
     public boolean areAllBeamsBlocked() { return allBeamsBlocked; }

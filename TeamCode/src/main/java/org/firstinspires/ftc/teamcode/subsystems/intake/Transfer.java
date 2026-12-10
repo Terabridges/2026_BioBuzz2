@@ -94,6 +94,8 @@ public class Transfer implements Subsystem {
     }
 
     public boolean isBlockerOpen(){return blockerOpen;}
+    /** Power last requested (written in update()). */
+    public double getTransferPow(){return transferPow;}
 
     //---------------- Interface Methods ----------------
     @Override
