@@ -87,6 +87,9 @@ public class Outtake implements Subsystem {
     private long lastShotNs;
     private int shotCount;
     private int burstShots;
+    // Firing as of the end of the last updateShooting(), for the fire-start edge the Shooter's boost is timed
+    // from. Separate from wasFiring (trackShots runs later, in update()) so the boost isn't a loop late.
+    private boolean wasFiringForBoost;
     //---------------- Constructor ----------------
     public Outtake(HardwareMap map) {
         shooter = new Shooter(map);
@@ -237,7 +240,10 @@ public class Outtake implements Subsystem {
     /** Update shot commands before Intake decides whether to feed this loop. */
     public void updateShooting(int ballCount) {
         lastBallCount = ballCount;
-        if (!trackingEnabled) return;
+        if (!trackingEnabled) {
+            noteFireStartEdge();
+            return;
+        }
 
         aim.update(pose.get(), velocity.get());
         double distance = aim.getDistance();
@@ -277,8 +283,20 @@ public class Outtake implements Subsystem {
         } else if (isAtShotSpeed() && isTurretReadyForManual()) {
             manualFiring = true; // Only the start is checked; like a dump, it then fires until Y is let go
         }
+        noteFireStartEdge();
 
         lights.setLights(Lights.colorForBallCount(ballCount));
+    }
+
+    /**
+     * Tells the Shooter when firing starts (rising edge of isFiring(), System.nanoTime(), the same clock as
+     * Shot/MsSinceFireStart), for its fire-start boost. Firing only starts in updateShooting(), the same loop
+     * Intake switches to FIRING, so the boost and the feed are timed from the same loop.
+     */
+    private void noteFireStartEdge() {
+        boolean firing = isFiring();
+        if (firing && !wasFiringForBoost) shooter.noteFireStart(System.nanoTime());
+        wasFiringForBoost = firing;
     }
 
 

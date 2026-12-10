@@ -110,6 +110,22 @@ public class Shooter implements Subsystem {
     public static double nearTargetBandRPM = 150;
     public static double nearTargetMaxPower = 0.8;
     private boolean nearTargetCapActive = false;
+    // Fire-start boost (off by default, untried): from fireBoostDelayMs to fireBoostDelayMs + fireBoostMs (ms)
+    // after firing starts, power is at least fireBoostPower (0-1, max(PID, boost), clamped to the max power).
+    // Why: in a 4-ball burst ball 2 flies lowest. The balls touch, so ball 2 reaches the wheel ~100-110 ms
+    // after ball 1 (at firePower 0.75 or 0.55) while the wheel is still slowed by ball 1. A boost triggered by
+    // the RPM drop is too late: the drop shows 45-75 ms after ball 1 hits (50 ms RPM window). So this is timed
+    // from fire start instead (ball 1 reaches the wheel roughly ~90 ms after it). Outtake reports fire start
+    // (noteFireStart). Timed only from fire start, so it runs out even if firing stops early (balls already
+    // fed still reach the wheel). Applied every loop, after the PID and the near-target cap, so it starts on
+    // time between RPM samples; the PID keeps running underneath so its state stays current.
+    public static boolean fireBoostEnabled = false;
+    public static double fireBoostDelayMs = 50;
+    public static double fireBoostMs = 200;
+    public static double fireBoostPower = 1.0;
+    private long fireStartNs = 0; // System.nanoTime() when firing last started; 0 = none since the last stop
+    private boolean fireBoostActive = false;
+    private double appliedPow = 0.0; // what update() last sent to the motor (flywheelPow, or the boost above it)
     private final ElapsedTime shotSettleTimer = new ElapsedTime();
     private boolean insideShotSpeedWindow;
     private boolean useFlywheelPID = true;
@@ -406,8 +422,24 @@ public class Shooter implements Subsystem {
         return flywheelTargetRPM + flywheelOffset;
     }
 
+    /** Power sent to the motor: the PID's (or set) power, or the fire-start boost while it's active. */
     public double getCurrentPower(){
-        return flywheelPow;
+        return fireBoostActive ? appliedPow : flywheelPow;
+    }
+
+    /**
+     * Outtake calls this on the loop firing starts (rising edge of isFiring), with System.nanoTime(). Only
+     * stores the time; update() decides whether the fire-start boost is on. A new firing restarts the timer.
+     */
+    public void noteFireStart(long nowNs) {
+        fireStartNs = nowNs;
+    }
+
+    /** Whether the fire-start boost window (fireBoostDelayMs .. + fireBoostMs after fire start) covers now. */
+    private boolean isInFireBoostWindow(long nowNs) {
+        if (!fireBoostEnabled || fireStartNs == 0) return false;
+        double sinceStartMs = (nowNs - fireStartNs) / 1_000_000.0;
+        return sinceStartMs >= fireBoostDelayMs && sinceStartMs < fireBoostDelayMs + fireBoostMs;
     }
 
     public int getUpdateCount() {
@@ -446,6 +478,9 @@ public class Shooter implements Subsystem {
         recentVoltages.clear();
         recoveryBoostActive = false;
         nearTargetCapActive = false;
+        fireStartNs = 0;
+        fireBoostActive = false;
+        appliedPow = 0;
         hoodChanged = false;
         insideShotSpeedWindow = false;
         flywheelPID.reset();
@@ -464,25 +499,34 @@ public class Shooter implements Subsystem {
         newSampleThisUpdate = false;
         newRPM = flywheelTargetRPM + flywheelOffset;
 
+        fireBoostActive = false;
         if (useFlywheelPID) {
             if (newRPM <= 0) {
                 flywheelPID.reset();
                 flywheelPow = 0;
                 recoveryBoostActive = false;
                 nearTargetCapActive = false;
+                fireStartNs = 0; // a later spin-up must not boost from an old firing
                 updateMeasuredRPM();
             } else {
                 setFlywheelRPM(newRPM);
+                fireBoostActive = isInFireBoostWindow(System.nanoTime());
             }
         }
 
-        setFlywheel(flywheelPow);
+        // flywheelPow stays the PID's own output (held between samples), so the boost ends cleanly when its
+        // window does instead of being held until the next RPM sample
+        appliedPow = fireBoostActive
+                ? Math.max(flywheelPow, Math.min(fireBoostPower, flywheelMaxPower))
+                : flywheelPow;
+        setFlywheel(appliedPow);
 
         // Every loop, so logs show each sample and what power it caused (telemetry only logs ~4/s)
         Logger.recordOutput("Shooter/RPM", currentRPM);
-        Logger.recordOutput("Shooter/Power", flywheelPow);
+        Logger.recordOutput("Shooter/Power", appliedPow);
         Logger.recordOutput("Shooter/RecoveryBoost", recoveryBoostActive);
         Logger.recordOutput("Shooter/NearTargetCap", nearTargetCapActive);
+        Logger.recordOutput("Shooter/FireBoost", fireBoostActive);
         // Setpoints and battery every loop, so each shot's settings are in the log (StreamMan reads them to
         // compare shots): the target the PID chased, the hood position, and the battery level and the
         // compensation factor applied to power. No hardware reads: the voltage is the cached one (refreshed

@@ -252,6 +252,13 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   1. **OUTTAKING** (driver LT): spinner and transfer full reverse.
   2. **FIRING** (`outtake.isFiring()`): blocker open, spinner + transfer at `firePower` (0.75, Panels).
      *Why below 1.0:* at full power a 4-ball dump takes ~200 ms and the flywheel dips stack.
+     **Feed pause after ball 1** (off by default, Panels, untried: `firePauseEnabled` false,
+     `firePauseStartMs` 100, `firePauseMs` 150): from 100 to 250 ms after the switch to FIRING the spinner and
+     transfer stop (power 0) with the blocker still open, then feeding goes on at `firePower`. *Why:* ball 2
+     flies lowest; the balls touch, so it reaches the wheel ~100–110 ms after ball 1 (at `firePower` 0.75 or
+     0.55) while the wheel is still slowed by ball 1 (ball 1 reaches the wheel roughly ~90 ms after fire start).
+     Every switch into FIRING (also after an eject or a stop) restarts the timer; if firing ends mid-pause the
+     intake just stops as usual. OUTTAKING still wins. Applies to autos too when enabled.
   3. **INTAKING** (driver RT / `CollectAction`): spinner full; transfer full with 0 balls, **12% once there's
      1+ ball**. **FULL** (count 3 = all beams = 4 balls, `Spinner.MAX_BALLS`): spinner 30%, transfer 20%, so balls are held without jamming the blocker.
   4. Otherwise stopped, blocker closed.
@@ -268,7 +275,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   a pass flashed the light green for a moment, and the Flower pickup could stop the intake mid-pass.
 - **`Intake.logPsiKitData()`** (called next to `outtake.logPsiKitData()` in MainTeleOp and `BaseAutoOpMode`):
   `Intake/Mode`, `Intake/SpinnerPower`, `Intake/TransferPower`, `Intake/BlockerOpen`, `Intake/BallCount`,
-  `Intake/FirePower`. The switch to FIRING is the only feed timing the robot has (no beam separates the balls).
+  `Intake/FirePower`, `Intake/FirePause` (feed paused after ball 1 this loop). The switch to FIRING is the only feed timing the robot has (no beam separates the balls).
 
 ### Shooter (`Shooter`)
 
@@ -306,9 +313,20 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   RPM noise into more power jitter). These numbers are all at `p` 0.0025.
 - **Recovery boost** (off: `recoveryBoostEnabled` false): when RPM drops more than 60 below target, use
   `recoveryBoostPower` (0.8) if the PID asks for less. At 1.0 it overshot after 4-ball dumps.
+- **Fire-start boost** (off by default, Panels, untried: `fireBoostEnabled` false, `fireBoostDelayMs` 50,
+  `fireBoostMs` 200, `fireBoostPower` 1.0): from 50 to 250 ms after firing starts, power is
+  `max(PID power, fireBoostPower)` (clamped to the max power). Firing start comes from `Outtake`: on the rising
+  edge of `isFiring()` in `updateShooting()` it calls `shooter.noteFireStart(System.nanoTime())`, the same loop
+  `Intake` switches to FIRING. The boost is checked every loop (not only on RPM samples) and applied after the
+  PID and the near-target cap; the PID keeps running underneath, and `Shooter/Power` is the power actually
+  sent. It's timed only from fire start, so it runs its window out even if firing stops early (balls already
+  fed still reach the wheel); a new firing restarts it, and `stop()` or a 0 target clears it. *Why:* ball 2
+  flies lowest (section 13): it hits the wheel ~100–110 ms after ball 1, and a boost triggered by the RPM drop
+  comes too late (the drop shows 45–75 ms after ball 1 hits), so the boost starts ahead of ball 1's dip.
 - `isAtRPM(tol)`; `isShotSpeedSettled()` (in the window for `shotSettleTimeMs`, used by Test Shot and auto preloads).
 - **Hood** servo 0.39–0.82, `init()` sets 0.76. A higher position raises the hood.
-- Logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost`, `Shooter/NearTargetCap`, and the setpoints
+- Logs `Shooter/RPM`, `Shooter/Power`, `Shooter/RecoveryBoost`, `Shooter/NearTargetCap`, `Shooter/FireBoost`
+  (fire-start boost active this loop), and the setpoints
   `Shooter/TargetRPM` (target + offset, what the PID chases), `Shooter/HoodPos`, `Shooter/BatteryV` (the cached
   level) and `Shooter/VoltageComp` (the factor applied to power) every loop. StreamMan (the shot-video tool,
   `Terabridges/StreamMan`) reads them to compare shots by their settings.
@@ -498,7 +516,8 @@ code, and ask before assigning empty buttons.
   (neither rechecked). Ignores ball count and zone. Telemetry shows what it's waiting on. *Why 40°, looser than
   auto:* manual should almost always fire, and only hold off when the turret is way off, e.g. mid-rollover
   (one manual shot in the 2026-12-04 logs fired 190° off).
-- `isFiring()` is what makes `Intake` open the blocker and feed.
+- `isFiring()` is what makes `Intake` open the blocker and feed. Its rising edge is fire start, which also times
+  the (off by default) Shooter fire-start boost and Intake feed pause.
 
 ## 10. Autonomous
 
@@ -666,8 +685,11 @@ code, and ask before assigning empty buttons.
   separate balls. **`p` raised to 0.005** (untried). A boost triggered by ball 1's RPM drop can't reach ball 2: in
   this log a 25–60 RPM drop shows ~45–75 ms after ball 1 hits (the 50 ms RPM window), and pre-fire noise alone
   reaches ~50 below target. No beam flags ball 1 either: the balls touch, so beam 4 stays blocked until the
-  last ball passes (~350–450 ms) and beam 1 clears ~140–270 ms after fire start. Untested ideas for ball 2: a
-  time-based boost from fire start, lower `Intake.firePower`, or a feed pause after ball 1.
+  last ball passes (~350–450 ms) and beam 1 clears ~140–270 ms after fire start. In a later stationary test
+  (2026-12-09) ball 2 left ~107 ms after ball 1 at both `Intake.firePower` 0.75 and 0.55, so lowering
+  `firePower` alone doesn't space it out. Two ideas for ball 2 now exist as off-by-default Panels settings,
+  to be tested: the **fire-start boost** (`Shooter.fireBoostEnabled`, rlog `Shooter/FireBoost`) and the
+  **feed pause after ball 1** (`Intake.firePauseEnabled`, rlog `Intake/FirePause`); see section 8.
 - **The 0.04 turret end margin:** no lockups so far, but it hasn't run much. Keep checking that
   `Turret/EncoderVolts` never jumps between ~3.2 V and ~0.3 V; if it does during fast turns, widen
   `turretEndMargin`.

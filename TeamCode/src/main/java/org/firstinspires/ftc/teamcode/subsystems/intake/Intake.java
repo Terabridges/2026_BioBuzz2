@@ -20,6 +20,18 @@ public class Intake implements Subsystem {
     // Spinner + transfer power while firing. At 1.0 four balls go through in ~200 ms and the flywheel dips
     // stack (2026-11-29 logs). Lower it in Panels to space the balls out so the wheel recovers between them.
     public static double firePower = 0.75;
+    // Feed pause after ball 1 (off by default, untried): in FIRING, from firePauseStartMs to firePauseStartMs +
+    // firePauseMs (ms) after the switch to FIRING, the spinner and transfer stop (power 0) with the blocker still
+    // open, then feeding goes on at firePower. Why: the balls touch, so ball 2 reaches the flywheel only
+    // ~100-110 ms after ball 1 (at firePower 0.75 or 0.55) while the wheel is still slowed by ball 1, and it
+    // flies lowest. Ball 1 reaches the wheel roughly ~90 ms after fire start, so the default pause starts as it
+    // leaves and holds ball 2 back while the wheel recovers. Timed from the mode switch because no beam can
+    // tell when ball 1 has left (the balls touch).
+    public static boolean firePauseEnabled = false;
+    public static double firePauseStartMs = 100;
+    public static double firePauseMs = 150;
+    private long firingStartNs; // System.nanoTime() when the mode last switched to FIRING
+    private boolean firePauseActive = false;
     // Diagnostics can command the motors directly until a control or action requests a mode.
     private Mode requestedMode;
     private Mode mode = Mode.STOPPED;
@@ -64,12 +76,17 @@ public class Intake implements Subsystem {
 
     /** Resolve collection, driver eject override, and the outtake's feed request in one place. */
     public void updateCommands(boolean firing) {
+        firePauseActive = false;
         if (requestedMode == Mode.OUTTAKING) {
             mode = Mode.OUTTAKING;
             intakeOut();
         } else if (firing) {
+            // Any switch into FIRING (also after an eject or a stop) starts a new pause timer
+            if (mode != Mode.FIRING) firingStartNs = System.nanoTime();
             mode = Mode.FIRING;
-            intakeIn(firePower);
+            firePauseActive = isInFirePause(System.nanoTime());
+            if (firePauseActive) intakeStop(); // the blocker stays open below (mode is FIRING)
+            else intakeIn(firePower);
         } else if (requestedMode == Mode.INTAKING) {
             if (spinner.isFull()) {
                 mode = Mode.FULL;
@@ -95,9 +112,17 @@ public class Intake implements Subsystem {
         }
     }
 
+    /** Whether the feed pause window (firePauseStartMs .. + firePauseMs after the switch to FIRING) covers now. */
+    private boolean isInFirePause(long nowNs) {
+        if (!firePauseEnabled) return false;
+        double sinceStartMs = (nowNs - firingStartNs) / 1_000_000.0;
+        return sinceStartMs >= firePauseStartMs && sinceStartMs < firePauseStartMs + firePauseMs;
+    }
+
     /** Stop the feed motors and close the blocker even if the OpMode never updates again. */
     public void stopFeed() {
         mode = Mode.STOPPED;
+        firePauseActive = false;
         try {
             spinner.stop();
         } finally {
@@ -119,6 +144,7 @@ public class Intake implements Subsystem {
         Logger.recordOutput("Intake/BlockerOpen", transfer.isBlockerOpen());
         Logger.recordOutput("Intake/BallCount", spinner.getBallCount());
         Logger.recordOutput("Intake/FirePower", firePower);
+        Logger.recordOutput("Intake/FirePause", firePauseActive); // feed paused after ball 1 (firePauseEnabled)
     }
 
     //---------------- Interface Methods ----------------
@@ -126,6 +152,7 @@ public class Intake implements Subsystem {
     public void init(){
         requestedMode = null;
         mode = Mode.STOPPED;
+        firePauseActive = false;
         ramp.init();
         spinner.init();
         transfer.init();
