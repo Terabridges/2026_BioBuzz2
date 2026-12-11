@@ -272,7 +272,7 @@ public class BaseAutoOpModeTest {
         assertEquals(1, auto.nextRoutine.updates);
         assertEquals(1, auto.follower.pathsStarted);
         assertEquals(0, auto.follower.parkPath.get(0).distance(current), 1e-6);
-        assertEquals(0, auto.follower.parkPath.endPose().distance(ParkPaths.parkPose(Alliance.BLUE, ParkSpot.MIDDLE)), 1e-6);
+        assertEquals(0, auto.follower.parkPath.endPose().distance(ParkPaths.parkPose(Alliance.BLUE, ParkSpot.TOP)), 1e-6); // Blue default
         verify(robot).stop();
 
         auto.loop();

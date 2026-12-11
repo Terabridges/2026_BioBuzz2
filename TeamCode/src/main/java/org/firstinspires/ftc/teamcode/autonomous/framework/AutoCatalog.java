@@ -52,19 +52,27 @@ public final class AutoCatalog {
     private static void addRoutes(List<Entry> entries, Alliance alliance, StartSide redSide, Pose redStart) {
         StartSide fieldSide = alliance == Alliance.RED ? redSide : redSide.opposite();
         Pose start = FieldPoses.forAlliance(redStart, alliance);
-        entries.add(new Entry(new AutoConfig("Park Only", alliance, fieldSide, start),
-                false, context -> new FinishWithParkRoutine(context, new DoNothingRoutine())));
-        entries.add(new Entry(new AutoConfig("Preload + Park", alliance, fieldSide, start),
-                true, context -> new FinishWithParkRoutine(context, new ShootPreloadRoutine(context))));
+        Entry parkOnly = new Entry(new AutoConfig("Park Only", alliance, fieldSide, start),
+                false, context -> new FinishWithParkRoutine(context, new DoNothingRoutine()));
+        Entry preloadPark = new Entry(new AutoConfig("Preload + Park", alliance, fieldSide, start),
+                true, context -> new FinishWithParkRoutine(context, new ShootPreloadRoutine(context)));
 
         if (redSide == StartSide.AUDIENCE) {
-            entries.add(new Entry(new AutoConfig("Two Tip", alliance, fieldSide, start),
-                    true, TwoTipRoutine::new));
+            // Order since 2026-12-10: Two Tip Plus, Three Tip, then the rest as before
             entries.add(new Entry(new AutoConfig("Two Tip Plus", alliance, fieldSide, start),
                     true, context -> new TwoTipRoutine(context, true)));
-            AutoConfig threeTip = new AutoConfig("Three Tip", alliance, fieldSide, start).withPartnerWaitSeconds(4);
+            // The D-pad wait is the Hive check timeout after the Side Flower (no partner wait since 2026-12-10).
+            // Red audience and Blue rear (its mirror) run the same route.
+            AutoConfig threeTip = new AutoConfig("Three Tip", alliance, fieldSide, start)
+                    .withMaxHiveWaitSeconds(AutoConfig.THREE_TIP_HIVE_CHECK_SECONDS);
             entries.add(new Entry(threeTip, true, ThreeTipRoutine::new));
+            entries.add(parkOnly);
+            entries.add(preloadPark);
+            entries.add(new Entry(new AutoConfig("Two Tip", alliance, fieldSide, start),
+                    true, TwoTipRoutine::new));
         } else {
+            entries.add(parkOnly);
+            entries.add(preloadPark);
             entries.add(new Entry(new AutoConfig("Two Tip (Delayed Start)", alliance, fieldSide, start)
                     .withMaxHiveWaitSeconds(AutoConfig.DEFAULT_HIVE_WAIT_SECONDS), true, TwoTipRoutine::new));
             entries.add(new Entry(new AutoConfig("Three Tip (Delayed Start)", alliance, fieldSide, start)

@@ -11,6 +11,8 @@ import java.util.Objects;
  */
 public final class AutoConfig {
     public static final int DEFAULT_HIVE_WAIT_SECONDS = 1;
+    /** Red audience Three Tip: max wait for audience-side tags after the Side Flower (the menu's D-pad wait). */
+    public static final int THREE_TIP_HIVE_CHECK_SECONDS = 13;
     private static final int NO_WAIT = -1;
     public final String name;
     public final Alliance alliance;
@@ -29,7 +31,13 @@ public final class AutoConfig {
     /** Disable handoff for a placeholder pose or a diagnostic placement. */
     public AutoConfig(String name, Alliance alliance, StartSide startSide, Pose startPose,
                       boolean allowPoseHandoff) {
-        this(name, alliance, startSide, startPose, allowPoseHandoff, true, NO_WAIT, NO_WAIT, ParkSpot.MIDDLE);
+        this(name, alliance, startSide, startPose, allowPoseHandoff, true, NO_WAIT, NO_WAIT,
+                defaultParkSpot(alliance));
+    }
+
+    /** Red parks at the bottom (audience end), Blue at the top (rear end) by default; Middle before 2026-12-10. */
+    public static ParkSpot defaultParkSpot(Alliance alliance) {
+        return alliance == Alliance.RED ? ParkSpot.BOTTOM : ParkSpot.TOP;
     }
 
     private AutoConfig(String name, Alliance alliance, StartSide startSide, Pose startPose,

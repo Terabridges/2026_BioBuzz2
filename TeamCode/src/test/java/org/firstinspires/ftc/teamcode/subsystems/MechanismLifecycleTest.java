@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
 import static org.junit.Assert.*;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -340,6 +341,22 @@ public class MechanismLifecycleTest {
         }
     }
 
+    @Test public void afterPathShotCanUseThePreloadAimOffset() {
+        Intake intake = new Intake(map);
+        Outtake outtake = mock(Outtake.class);
+        ShootAction plain = ShootAction.afterPath(outtake, intake, 5, false);
+        plain.start();
+        plain.stop();
+        verify(outtake, never()).setPreloadAimOffset(anyBoolean());
+
+        ShootAction startSide = ShootAction.afterPath(outtake, intake, 5, false, () -> true, () -> true);
+        startSide.start();
+        verify(outtake).setPreloadAimOffset(true);
+        verify(outtake, never()).setPreloadAimOffset(false);
+        startSide.stop();
+        verify(outtake).setPreloadAimOffset(false);
+    }
+
     @Test public void preloadRequiresContinuousTimeInRangeAndLatchesTheFeed() throws InterruptedException {
         Outtake outtake = preparedOuttake();
         outtake.setZoneRequired(false);
@@ -347,26 +364,36 @@ public class MechanismLifecycleTest {
         double[] rpmError = {50};
         doAnswer(call -> rpmError[0] <= call.<Double>getArgument(0)).when(outtake.shooter).isAtRPM(anyDouble());
         Shooter.shotSettleTimeMs = 150;
+        double previousReadyDelay = Shooter.preloadReadyDelayMs;
+        Shooter.preloadReadyDelayMs = 200;
+        try {
+            outtake.requestFireAtSettledSpeed();
+            outtake.updateShooting(2);
+            assertTrue(outtake.isReadyToFire());
+            assertFalse(outtake.isAutomaticFiring());
 
-        outtake.requestFireAtSettledSpeed();
-        outtake.updateShooting(2);
-        assertTrue(outtake.isReadyToFire());
-        assertFalse(outtake.isAutomaticFiring());
+            rpmError[0] = 51;
+            outtake.updateShooting(2);
+            Thread.sleep(170);
+            rpmError[0] = 50;
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
 
-        rpmError[0] = 51;
-        outtake.updateShooting(2);
-        Thread.sleep(170);
-        rpmError[0] = 50;
-        outtake.updateShooting(2);
-        assertFalse(outtake.isAutomaticFiring());
+            // Settled after 150 ms, then the preload's extra 200 ms before it feeds
+            Thread.sleep(170);
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
 
-        Thread.sleep(170);
-        outtake.updateShooting(2);
-        assertTrue(outtake.isAutomaticFiring());
+            Thread.sleep(200);
+            outtake.updateShooting(2);
+            assertTrue(outtake.isAutomaticFiring());
 
-        rpmError[0] = 51;
-        outtake.updateShooting(1);
-        assertTrue(outtake.isAutomaticFiring());
+            rpmError[0] = 51;
+            outtake.updateShooting(1);
+            assertTrue(outtake.isAutomaticFiring());
+        } finally {
+            Shooter.preloadReadyDelayMs = previousReadyDelay;
+        }
     }
 
     @Test public void preloadTimeoutAllowsFeedingAtUnsettledSpeedForABoundedTime() throws InterruptedException {

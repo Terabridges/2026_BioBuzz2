@@ -91,6 +91,8 @@ public class Shooter implements Subsystem {
     public static double integrationBounds = 200;
     public static double posTolerance = 120;
     public static double shotSettleTimeMs = 150.0;
+    /** Auto preload only: extra wait once the speed is settled, still in the window (added 2026-12-10). */
+    public static double preloadReadyDelayMs = 200.0;
     // Recovery boost: when a ball pulls the RPM more than recoveryBandRPM below target, use full power
     // instead of the PID. P alone pushes weakly once the error gets small, so the last part of the
     // recovery was slow (dips of ~150-190 RPM took 200-300 ms in the 2026-11-29 logs).
@@ -393,7 +395,12 @@ public class Shooter implements Subsystem {
     }
 
     public boolean isShotSpeedSettled() {
-        return insideShotSpeedWindow && shotSettleTimer.milliseconds() >= shotSettleTimeMs;
+        return isShotSpeedSettled(0);
+    }
+
+    /** Settled, then held in the speed window extraMs longer; leaving the window starts it over. */
+    public boolean isShotSpeedSettled(double extraMs) {
+        return insideShotSpeedWindow && shotSettleTimer.milliseconds() >= shotSettleTimeMs + extraMs;
     }
 
     public void setTargetRPM(double rpm){

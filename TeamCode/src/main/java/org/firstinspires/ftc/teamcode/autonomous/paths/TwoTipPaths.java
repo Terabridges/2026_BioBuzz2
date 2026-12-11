@@ -102,7 +102,9 @@ public final class TwoTipPaths {
     /** Where the Garden check stops to look at the opposite-side Cell (see gardenHiveCheckFromSide). */
     public static Pose gardenHiveCheckPose(Alliance alliance, StartSide startSide) {
         if (!gardenHiveCheckFromSide) return gardenOppositeShotPose(alliance, startSide);
-        double y = startSide.opposite() == StartSide.AUDIENCE ? GARDEN_HIVE_CHECK_AUDIENCE_Y
+        // Pick the side in the Red frame, then rotate: Blue is Red turned 180 degrees, so its field sides swap
+        StartSide redFrameCellSide = (alliance == Alliance.RED ? startSide : startSide.opposite()).opposite();
+        double y = redFrameCellSide == StartSide.AUDIENCE ? GARDEN_HIVE_CHECK_AUDIENCE_Y
                 : FieldLandmarks.FIELD_SIZE_INCHES - GARDEN_HIVE_CHECK_AUDIENCE_Y;
         return FieldPoses.forAlliance(new Pose(GARDEN_HIVE_CHECK_X, y, TwoTip.REAR_FLOWER_LINEUP.heading()), alliance);
     }

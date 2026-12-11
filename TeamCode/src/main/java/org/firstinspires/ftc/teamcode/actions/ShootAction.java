@@ -21,6 +21,8 @@ public final class ShootAction implements Action {
     private final Intake intake;
     private final BooleanSupplier feedingAllowed;
     private final boolean preload;
+    private final BooleanSupplier preloadAim;
+    private boolean preloadAimOn;
     private final double timeoutSeconds;
     private final DoubleSupplier startDelaySeconds;
     private final ElapsedTime timer = new ElapsedTime();
@@ -35,14 +37,14 @@ public final class ShootAction implements Action {
 
     public ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                        double timeoutSeconds, boolean skipEmptyBatch) {
-        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, () -> 0, false);
+        this(outtake, intake, feedingAllowed, timeoutSeconds, skipEmptyBatch, () -> 0, false, () -> false);
     }
 
     /** The auto preload uses the standard shot delay and waits for stable flywheel speed. */
     public static ShootAction preload(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                                       double timeoutSeconds) {
         return new ShootAction(outtake, intake, feedingAllowed, timeoutSeconds, false,
-                () -> postPathDelaySeconds, true);
+                () -> postPathDelaySeconds, true, () -> true);
     }
 
     public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
@@ -52,13 +54,23 @@ public final class ShootAction implements Action {
 
     public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
                                         boolean skipEmptyBatch, BooleanSupplier usePostPathDelay) {
+        return afterPath(outtake, intake, timeoutSeconds, skipEmptyBatch, usePostPathDelay, () -> false);
+    }
+
+    /**
+     * preloadAim (read at start): add the preload's aim offset (Outtake.autoPreloadTurretOffsetDeg) for this shot
+     * too, for shots from about where the preload was shot (Three Tip's start-side shots, 2026-12-10).
+     */
+    public static ShootAction afterPath(Outtake outtake, Intake intake, double timeoutSeconds,
+                                        boolean skipEmptyBatch, BooleanSupplier usePostPathDelay,
+                                        BooleanSupplier preloadAim) {
         return new ShootAction(outtake, intake, () -> true, timeoutSeconds, skipEmptyBatch,
-                () -> usePostPathDelay.getAsBoolean() ? postPathDelaySeconds : 0, false);
+                () -> usePostPathDelay.getAsBoolean() ? postPathDelaySeconds : 0, false, preloadAim);
     }
 
     private ShootAction(Outtake outtake, Intake intake, BooleanSupplier feedingAllowed,
                         double timeoutSeconds, boolean skipEmptyBatch, DoubleSupplier startDelaySeconds,
-                        boolean preload) {
+                        boolean preload, BooleanSupplier preloadAim) {
         if (!Double.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Shooting requires a positive, finite timeout");
         }
@@ -66,6 +78,7 @@ public final class ShootAction implements Action {
         this.intake = intake;
         this.feedingAllowed = feedingAllowed;
         this.preload = preload;
+        this.preloadAim = preloadAim;
         this.timeoutSeconds = timeoutSeconds;
         this.startDelaySeconds = startDelaySeconds;
         machine = new StateMachineBuilder()
@@ -92,7 +105,8 @@ public final class ShootAction implements Action {
         machine.setState(Phase.WAITING_FOR_FEED);
         machine.start();
         result = Result.RUNNING;
-        if (preload) outtake.setPreloadAimOffset(true); // aim autoPreloadTurretOffsetDeg to the left
+        preloadAimOn = preloadAim.getAsBoolean();
+        if (preloadAimOn) outtake.setPreloadAimOffset(true); // aim autoPreloadTurretOffsetDeg to the left
     }
 
     @Override public void update() {
@@ -131,7 +145,7 @@ public final class ShootAction implements Action {
     private void finish(Result outcome) {
         machine.stop();
         result = outcome;
-        if (preload) outtake.setPreloadAimOffset(false);
+        if (preloadAimOn) outtake.setPreloadAimOffset(false);
         outtake.stopFiring();
         intake.stopFeed();
     }

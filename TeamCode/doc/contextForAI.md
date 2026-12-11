@@ -242,7 +242,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   and autos; rlog `Aim/InnateOffsetDeg`). Added 2026-12-10 as a permanent trim (tried +6, set back to 0): gamepad 2 B (`clearOffsets`) and
   OpMode start reset only the D-pad trim, never this. Total turret offset = D-pad trim + innate + blue offset
   (+ preload offset during the auto preload).
-  **Auto preload offset:** `Outtake.autoPreloadTurretOffsetDeg` (+6 = 6° left, Panels), added 2026-12-10. On only
+  **Auto preload offset:** `Outtake.autoPreloadTurretOffsetDeg` (+4.5 = 4.5° left, Panels; 6 earlier on 2026-12-10), added 2026-12-10. On only
   while `ShootAction.preload` runs (start to finish, incl. its 0.5 s delay; Two Tip, Two Tip Plus, Three Tip,
   Shoot Preload), via `Outtake.setPreloadAimOffset`. rlog `Aim/PreloadOffsetDeg`.
   **The team thinks the real field is a 180° rotation.** The TeleOp mirror still gives the same result: both
@@ -513,8 +513,11 @@ code, and ask before assigning empty buttons.
 - **Entry points:** "Auto Select" (competition) and "Auto Path Test" (paths only, no `Robot`). Both use
   `AutoCatalog`. Menu: D-pad browses, A confirms, B back. After a routine is confirmed: D-pad left/right
   changes its wait (hive or partner, if it has one), and **X cycles the park spot** (`ParkSpot`: Bottom =
-  audience end, Middle (default), Top = rear end; same field direction for both alliances). The wait and park
-  choices carry over if another routine is picked.
+  audience end, Middle, Top = rear end; same field direction for both alliances). **Default park: Red = Bottom,
+  Blue = Top** (`AutoConfig.defaultParkSpot`, since 2026-12-10; Middle before), the mirror of each other. The wait
+  and park choices carry over if another routine is picked. **Routine order** (Red audience / Blue rear): Two Tip
+  Plus, Three Tip, Park Only, Preload + Park, Two Tip (since 2026-12-10). The other side is unchanged: Park Only,
+  Preload + Park, Two Tip (Delayed Start), Three Tip (Delayed Start).
 - **Park** (`ParkPaths.parkPose`): x from `FieldPoses.RED_PARK` (~6.6 in. of the robot inside the zone).
   Bottom/Top move the robot along the zone so only `PARK_ZONE_OVERLAP_INCHES` (5) of its length is inside,
   leaving most of the 23 in. zone for the partner. Red y is about 92.1 / 106.75 / 121.4. Blue y is about 20.1 / 34.75 / 49.4.
@@ -532,6 +535,29 @@ code, and ask before assigning empty buttons.
   slot is Do Nothing. `ShootPreloadRoutine` exists but isn't registered; Auto Preload Test runs the actions.
 - **Hive detection defaults ON** in the Selectable Auto menu (`AutoMenu.reset`; off by default for part of
   2026-12-10). Y toggles it. Off = no HuskyLens reads (saves ~6–7 ms per loop) and no Hive checks/waits.
+- **Red audience / Blue rear Three Tip (detection on), reworked 2026-12-10** (Blue rear is the 180° mirror and runs
+  the same route via `FieldPoses.forAlliance`): preload (audience Cell) → Side Flower collect
+  → side check spot (~33, 43) looking at the **audience** Cell for up to **13 s** after arriving
+  (`AutoConfig.THREE_TIP_HIVE_CHECK_SECONDS`; it is this entry's `maxHiveWaitSeconds`, so the menu D-pad adjusts
+  it, shown as "Hive check timeout"). **Tags seen** (audience Cell up: the alliance tipped it back, or the preload
+  never tipped it) → start-side shot → Garden → start-side shot → park. **Timed out** → opposite-side shot (rear
+  Flower line-up) → park, no Garden. Path Test drives the tags-seen route. No settle step (13 s wait). The 27.5 s
+  deadline park still applies. Three Tip no longer has the 4 s partner wait (either alliance). Detection off =
+  Garden-first route with no wait.
+  **Matched to Two Tip Plus (2026-12-10, after missed shots and the ramp hitting the wall):** the Side Flower
+  is reached via `TwoTipPaths.sideFlowerLineup` with the ramp **up**, then the ramp lowers (0.2 s,
+  `TwoTipRoutine.RAMP_LOWER_SECONDS`), then `TwoTipPaths.sideFlowerApproach` creeps in (it used to lower the ramp
+  at the start pose, facing the audience wall). Tags-seen shots use Two Tip Plus's start-side spot
+  (`hiveCheckToStartSideShot`, ~(30, 11), facing the audience wall); timed out uses its opposite spot (rear Flower
+  line-up). The Side Flower shot is `afterPath(…, skipEmptyBatch = true)` like Two Tip Plus. The Garden leg uses Two Tip
+  Plus's start-to-Garden curve (control (19.5, 21); it was a straight line), but ends **2 in. deeper toward the
+  side wall** (`ThreeTipPaths.gardenExtraTowardSideWallInches`): late in Three Tip the robot stopped at odometry
+  x 8.2-8.8 vs Two Tip Plus's 6.4-6.7 and got 2 of 3 Garden balls (missed the corner one). Cause not certain:
+  odometry drift after ~11 s of driving, or reaching the audience wall before the side wall.
+  **Start-side shots use the preload aim offset** (4.5°, `Outtake.autoPreloadTurretOffsetDeg`; 2026-12-10): the
+  tags-seen Side Flower shot and the Garden shot, via `ShootAction.afterPath(…, preloadAim)`. The timed-out
+  opposite-side shot doesn't. Two Tip Plus's start-side shot still has no offset. The old
+  `SIDE_FLOWER_TO_SHOOT` (40, 17, facing the side wall) is now used only by the Garden-first route.
 - **Two Tip Hive checks (HuskyLens, `hiveDetectionEnabled`):** after the Garden, check the opposite-side tags.
   Seen means the preload tipped the Hive, so the Garden shot goes to the opposite side. Not seen means it
   missed: drive back and shoot the Garden balls at the start side. **Two Tip Plus checks the starting-side tags
@@ -551,7 +577,8 @@ code, and ask before assigning empty buttons.
   10.6 in/s, the robot took 0.6 s to stop, the 1 s ran out after 0.4 s of steady looking, and the tag (seen in the
   image center, not every frame at 20–30 px) showed up 0.2 s later. Status shows "settling" meanwhile. **Garden check spot moved 2026-12-10** to `TwoTipPaths.gardenHiveCheckPose`: the Side Flower
   check spot (~33, 43.4) mirrored onto the checked Cell, so ~(33, 98.1) for the rear Cell, 27.5 in. from its aim
-  point, looking across from the side wall. Seen = drive to the old shot spot (`gardenOppositeShotPose`: rear
+  point, looking across from the side wall. The side is picked in the Red frame and then rotated for Blue (a
+  same-day version picked it in the field frame, which put Blue's spot by its start-side Cell). Seen = drive to the old shot spot (`gardenOppositeShotPose`: rear
   Flower line-up 4 in. toward the Cell) and shoot there; not seen = straight line back to the start-side shot.
   Why: 12-10 18:26 and 18:41 rlogs, Hive tipped, zero rear-Cell tags in 3.5 s at the old spot behind the Cell
   (~48.5, 113, turret on target), but ID 8 seen from beside the Hive (26, 77); the 12-06 range test read 100% at
@@ -590,10 +617,13 @@ code, and ask before assigning empty buttons.
   for 0.35 s stops the drive, and a stall counts as arrived. Rlogs before the move: the robot stopped at red-frame
   y 9.7–11.4 (2026-12-09 16:11/16:20, 2026-12-10 16:15), and on 12-10 it bounced off the wall from 9.5 to 11.4
   before the stall check stopped it. Check the next rlog for where it stops (untried at 8.6).
-- **Preload and standard after-path shots share a 0.5 s delay** (Panels `ShootAction.postPathDelaySeconds`).
+- **Preload and standard after-path shots share a 0.5 s delay** (Panels `ShootAction.postPathDelaySeconds`; the
+  preload had its own 0.75 s briefly on 2026-12-10). Spin-up from 0 RPM takes ~0.9–1 s, so the delay normally ends
+  first. **Preload extra 0.2 s** (`Shooter.preloadReadyDelayMs`, added 2026-12-10): after the 150 ms settle, the
+  flywheel must stay in the window 200 ms more before the preload feeds (350 ms in a row in all).
   During spin-up, preload also waits for the flywheel to stay within `Outtake.rpmTolerance` (50 RPM) for
   `Shooter.shotSettleTimeMs` (150 ms). Leaving the RPM window restarts the settling period. The preload's
-  5 s shot timeout starts after the shared delay. On timeout the preload gets up to 1 s to feed without the RPM
+  5 s shot timeout starts after its delay. On timeout the preload gets up to 1 s to feed without the RPM
   check while still requiring a valid Cell and turret alignment. Shot timeouts advance to the next planned step,
   and the route reports the timeout after its final park. Regular Two Tip's rear Flower recovery skips the after-path delay.
 - To add an auto: measure the start pose into `FieldPoses`, add a paths class, a routine with its own state

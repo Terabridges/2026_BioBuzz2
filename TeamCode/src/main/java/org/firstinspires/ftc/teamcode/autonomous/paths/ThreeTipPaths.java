@@ -59,24 +59,38 @@ public final class ThreeTipPaths {
                 .constant(point.apply(ThreeTip.FAR_SIDE_FLOWER_TO_SHOOT));
     }
 
-    public static Path redAudienceStartToSideFlower(Pose start) {
-        Pose end = ThreeTip.SIDE_FLOWER;
-        return Paths.curve(start, ThreeTip.GARDEN_TO_SIDE_FLOWER_CONTROL, end)
+    // "redAudience" paths: the Red audience route, rotated for Blue's rear start (its mirror)
+    /** Start to Two Tip Plus's side Flower line-up, ramp up (lowering it at the start hit the wall, 2026-12-10). */
+    public static Path redAudienceStartToSideFlowerLineup(Pose start, Alliance alliance) {
+        Pose end = TwoTipPaths.sideFlowerLineup(alliance);
+        return Paths.curve(start, FieldPoses.forAlliance(ThreeTip.GARDEN_TO_SIDE_FLOWER_CONTROL, alliance), end)
                 .heading(Interpolator.piecewise()
                         .until(0.6385, Interpolator.linear(start, start))
                         .until(0.8183, Interpolator.linear(start, end))
                         .until(1.0, Interpolator.linear(end, end)));
     }
 
-    public static Path redAudienceHiveCheckToSideFlowerShot(Pose start) {
-        Pose end = ThreeTip.SIDE_FLOWER_TO_SHOOT;
-        return Paths.line(start, end).linear(start, end);
+
+    /**
+     * Three Tip's Garden ends this much closer to the side wall than Two Tip Plus's (2026-12-10). Late in the
+     * auto the robot stopped ~2 in. farther from the side wall (odometry x 8.2-8.8 vs 6.4-6.7) and missed the
+     * corner ball in both logged runs. 0 = Two Tip Plus's Garden pose.
+     */
+    public static double gardenExtraTowardSideWallInches = 2.0;
+
+    /**
+     * Start-side shot spot to the Garden: Two Tip Plus's start-to-Garden curve into the corner (it was a straight
+     * line until 2026-12-10), ending gardenExtraTowardSideWallInches deeper toward the side wall.
+     */
+    public static Path redAudienceShotToGarden(Pose start, Alliance alliance) {
+        Pose end = FieldPoses.forAlliance(redAudienceGarden(), alliance);
+        return Paths.curve(start, FieldPoses.forAlliance(FieldPoses.TwoTip.GARDEN_CONTROL, alliance), end)
+                .linear(start, end);
     }
 
-    public static Path redAudienceShotToGarden(Pose start, boolean fromOppositeSide) {
-        Pose end = ThreeTip.GARDEN;
-        if (!fromOppositeSide) return Paths.line(start, end).linear(start, end);
-        // Stay near the side wall as the route passes the Hive frame.
-        return Paths.curve(start, new Pose(18, 102), new Pose(20, 29), end).linear(start, end);
+    /** Red-frame Garden end for Three Tip's Hive-check route. */
+    public static Pose redAudienceGarden() {
+        Pose garden = ThreeTip.GARDEN;
+        return new Pose(garden.x() - gardenExtraTowardSideWallInches, garden.y(), garden.heading());
     }
 }

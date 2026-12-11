@@ -5,7 +5,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoMenu;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
-import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
 import java.util.List;
 
 /**
@@ -94,11 +94,11 @@ public abstract class SelectableAutoOpMode extends BaseAutoOpMode {
         if (menu.isRoutineConfirmed()) {
             AutoConfig config = menu.selectedConfig();
             if (config.hasHiveWait()) {
-                telemetry.addData("Max hive wait", "%d s (D-pad left/right)", config.maxHiveWaitSeconds);
+                String label = config.redRouteSide() == StartSide.AUDIENCE
+                        ? "Hive check timeout" : "Max hive wait";
+                telemetry.addData(label, "%d s (D-pad left/right)", config.maxHiveWaitSeconds);
             } else if (config.hasPartnerWait()) {
-                String label = config.alliance == Alliance.RED && config.hiveDetectionEnabled
-                        ? "Partner wait with detection off" : "Partner wait at Garden";
-                telemetry.addData(label, "%d s (D-pad left/right)", config.partnerWaitSeconds);
+                telemetry.addData("Partner wait at Garden", "%d s (D-pad left/right)", config.partnerWaitSeconds);
             }
             telemetry.addData("Park spot", "%s (X)", config.parkSpot.label);
         }

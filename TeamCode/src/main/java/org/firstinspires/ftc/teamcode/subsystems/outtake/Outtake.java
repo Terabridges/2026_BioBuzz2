@@ -56,7 +56,7 @@ public class Outtake implements Subsystem {
     public static double innateTurretOffset = 0;
     // Extra turret angle for the auto preload shot only, degrees, positive = counterclockwise (left). On from
     // ShootAction.preload's start to its end (setPreloadAimOffset), on top of the other offsets. Added 2026-12-10.
-    public static double autoPreloadTurretOffsetDeg = 6;
+    public static double autoPreloadTurretOffsetDeg = 4.5; // 6 until 2026-12-10
     // TeleOp turret speed (servo units/s; 1.0 = 480 deg/s, the normal speed) while the robot is inside
     // TurretAim.cellSwitchBand (6 in. either side of the center line) and until the swing after a Cell switch
     // finishes. The switch itself happens as the robot leaves the band, so the band alone wouldn't slow the
@@ -216,7 +216,7 @@ public class Outtake implements Subsystem {
     private boolean isReadyForRequestedSpeed() {
         switch (automaticRequest) {
             case AT_SPEED: return isAtShotSpeed();
-            case AT_SETTLED_SPEED: return shooter.isShotSpeedSettled();
+            case AT_SETTLED_SPEED: return shooter.isShotSpeedSettled(Shooter.preloadReadyDelayMs); // preload
             case WITHOUT_SPEED_CHECK: return true;
             default: return false;
         }
@@ -246,7 +246,7 @@ public class Outtake implements Subsystem {
         return aim.getAlliance() == Alliance.BLUE ? blueTurretOffsetDeg : 0;
     }
 
-    /** Adds autoPreloadTurretOffsetDeg to the aim while on (the auto preload shot only). */
+    /** Adds autoPreloadTurretOffsetDeg to the aim while on (auto preload; Three Tip's start-side shots too). */
     public void setPreloadAimOffset(boolean on) { preloadAimOffset = on; }
 
     private double preloadTurretOffsetDeg() {

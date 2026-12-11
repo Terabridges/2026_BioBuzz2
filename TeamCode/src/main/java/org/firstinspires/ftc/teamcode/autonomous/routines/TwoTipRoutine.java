@@ -26,7 +26,7 @@ import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 public final class TwoTipRoutine implements AutoRoutine {
     private static final double COLLECTION_TIMEOUT_SECONDS = 2.25;
     private static final double FLOWER_RECOVERY_INTAKE_SECONDS = 0.6;
-    private static final double RAMP_LOWER_SECONDS = 0.2;
+    static final double RAMP_LOWER_SECONDS = 0.2; // also Three Tip's side Flower
     private static final double SIDE_FLOWER_LINEUP_TOLERANCE = 8.0;
     // Both Hive checks start their wait only once the robot has settled at the check spot (2026-12-10): on 12-10
     // 19:07 the path ended with the robot still moving at 10.6 in/s; it took 0.6 s to stop, the 1 s ran out
