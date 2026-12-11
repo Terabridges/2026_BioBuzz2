@@ -17,9 +17,11 @@ public class Intake implements Subsystem {
     public enum Mode { STOPPED, INTAKING, FULL, OUTTAKING, FIRING }
 
     private static final double HOLD_POWER = 0.3;
-    // Spinner + transfer power while firing. At 1.0 four balls go through in ~200 ms and the flywheel dips
-    // stack (2026-11-29 logs). Lower it in Panels to space the balls out so the wheel recovers between them.
-    public static double firePower = 0.75;
+    // Spinner (intake roller) and transfer power while firing, set separately. At 1.0 four balls go through in
+    // ~200 ms and the flywheel dips stack (2026-11-29 logs). Lower them in Panels to space the balls out so the
+    // wheel recovers between them.
+    public static double intakeFirePower = 0.525;
+    public static double transferFirePower = 0.7;
     // Diagnostics can command the motors directly until a control or action requests a mode.
     private Mode requestedMode;
     private Mode mode = Mode.STOPPED;
@@ -69,7 +71,8 @@ public class Intake implements Subsystem {
             intakeOut();
         } else if (firing) {
             mode = Mode.FIRING;
-            intakeIn(firePower);
+            spinner.setSpinnerSpinIn(intakeFirePower);
+            transfer.setTransferIn(transferFirePower);
         } else if (requestedMode == Mode.INTAKING) {
             if (spinner.isFull()) {
                 mode = Mode.FULL;

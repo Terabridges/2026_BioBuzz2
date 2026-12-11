@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
+import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
 import org.firstinspires.ftc.teamcode.autonomous.routines.DoNothingRoutine;
 import org.firstinspires.ftc.teamcode.autonomous.routines.FinishWithParkRoutine;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -18,6 +19,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Lights;
 import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
 import org.firstinspires.ftc.teamcode.utility.ControlHubReads;
+import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 import org.psilynx.psikit.core.Logger;
 
 import java.util.List;
@@ -224,6 +226,20 @@ public abstract class BaseAutoOpMode extends OpMode {
         Logger.recordOutput("Auto/TimeS", autoTimer.seconds());
         Logger.recordOutput("Auto/DeadlineParking", deadlineParking);
         Logger.recordOutput("Auto/HiveDetectionEnabled", config.hiveDetectionEnabled);
+        if (routine != null) {
+            Logger.recordOutput("Auto/State", routine.state());
+            // Which Hive check is running (empty when none) and whether the HuskyLens sees its target Cell's
+            // tags this loop. The routine latches the first sighting, so one true frame is enough.
+            AutoRoutine.HiveCheck check = routine.hiveCheck();
+            Logger.recordOutput("Auto/HiveCheck", check == null ? "" : check.name());
+            boolean seesTarget = false;
+            if (check != null && robot != null) {
+                StartSide side = check.targetSide(config.startSide);
+                Logger.recordOutput("Auto/HiveCheckTargetSide", side.name());
+                seesTarget = HuskyLensHiveTags.seesCell(robot.vision, config.alliance, side);
+            }
+            Logger.recordOutput("Auto/HiveCheckSeesTarget", seesTarget);
+        }
         Pose pose = follower.pose();
         Logger.recordOutput("Robot/X", pose.x());
         Logger.recordOutput("Robot/Y", pose.y());
@@ -235,7 +251,10 @@ public abstract class BaseAutoOpMode extends OpMode {
             Logger.recordOutput("Robot/Speed", Math.hypot(velocity.vx, velocity.vy));
             Logger.recordOutput("Robot/TurnRateDeg", Math.toDegrees(velocity.omega));
         }
-        if (robot != null) robot.outtake.logPsiKitData();
+        if (robot != null) {
+            robot.outtake.logPsiKitData();
+            robot.vision.logHuskyLens();
+        }
     }
 
     private void stopAfterFailure(RuntimeException failure) {

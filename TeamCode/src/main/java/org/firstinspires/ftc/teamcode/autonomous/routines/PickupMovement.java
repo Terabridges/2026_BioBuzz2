@@ -8,13 +8,13 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
 /**
- * One reset move and return during a pickup. Garden: if not full 0.75 s after collecting starts, strafe 1 in.
+ * One reset move and return during a pickup. Garden: if not full 0.75 s after collecting starts, strafe 2 in.
  * left and straight back. Flower: if the count stops rising for 0.75 s, back up 1 in. and return. The pickup
  * itself (CollectAction) finishes as soon as the robot is full, even mid-move.
  */
 final class PickupMovement {
     enum Location {
-        GARDEN(0, 1.0, 250_000_000L), // 1.5 in. until 2026-12-09
+        GARDEN(0, 2.0, 250_000_000L), // 2 in. since 2026-12-10; 1 in. on 2026-12-09; 1.5 in. before
         FLOWER(-1.0, 0, 300_000_000L);
 
         final double forwardInches;
@@ -30,7 +30,9 @@ final class PickupMovement {
 
     private static final long RETRY_DELAY_NANOS = 750_000_000L;
     private static final double MOVE_TOLERANCE_INCHES = 0.35;
-    private static final long MOVE_TIMEOUT_NANOS = 400_000_000L;
+    // Each leg (out and back) ends within MOVE_TOLERANCE_INCHES or after this long. 0.6 s since 2026-12-10 (was
+    // 0.4 s), when the Garden strafe doubled to 2 in. Shared with the Flower backup.
+    private static final long MOVE_TIMEOUT_NANOS = 600_000_000L;
     private enum Phase { IDLE, COLLECTING, MOVING_OUT, RETURNING, SETTLING, SETTLED }
 
     private final AutoContext context;

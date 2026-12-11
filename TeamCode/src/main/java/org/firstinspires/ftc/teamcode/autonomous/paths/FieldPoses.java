@@ -59,7 +59,12 @@ public final class FieldPoses {
         private static final Pose REAR_FLOWER_ANCHOR = FieldLandmarks.FLOWER_REAR_LEFT_WALL_ANCHOR;
 
         // --- Close Points ---
-        public static final Pose GARDEN = DEGREES.of(8.5, 8.0, 270);
+        // Garden intake: x 6.5 since 2026-12-10 (was 8.5), 2 in. closer to the side wall (x = 0).
+        // y 8.6 since 2026-12-10 (was 8.0), so the target is only ~0.6 in. past the Garden wall: the
+        // front touches at y ~9.19 (robotHalfLength 8.19 + 1 in. wall). The robot still pushes into the wall and
+        // StallProtectedPathAction stops the drive once it makes no progress for 0.35 s. The far-route Garden
+        // poses below use the same point.
+        public static final Pose GARDEN = DEGREES.of(6.5, 8.6, 270);
         public static final Pose GARDEN_CONTROL = DEGREES.of(19.5, 21.0007, 0);
         public static final Pose CROSS_FIELD_CONTROL_3 = DEGREES.of(20.5, 103, 0);
 
@@ -132,13 +137,13 @@ public final class FieldPoses {
         public static final Pose FAR_PRELOAD_SEG2_END = FAR_PRELOAD_TO_REAR_FLOWER;
 
         // Note: Using visualizer's exact -90 to 270 bounds to ensure Pedro heading interpolates correctly
-        public static final Pose FAR_REAR_FLOWER_TO_GARDEN = DEGREES.of(8.5, 8.0, -90);
-        public static final Pose FAR_GARDEN_SEG1_START = DEGREES.of(8.5, 8.0, 90);
-        public static final Pose FAR_GARDEN_SEG1_END = DEGREES.of(8.5, 8.0, 90);
-        public static final Pose FAR_GARDEN_SEG2_START = DEGREES.of(8.5, 8.0, 90);
-        public static final Pose FAR_GARDEN_SEG2_END = DEGREES.of(8.5, 8.0, 270);
-        public static final Pose FAR_GARDEN_SEG3_START = DEGREES.of(8.5, 8.0, -90);
-        public static final Pose FAR_GARDEN_SEG3_END = DEGREES.of(8.5, 8.0, 270);
+        public static final Pose FAR_REAR_FLOWER_TO_GARDEN = DEGREES.of(6.5, 8.6, -90);
+        public static final Pose FAR_GARDEN_SEG1_START = DEGREES.of(6.5, 8.6, 90);
+        public static final Pose FAR_GARDEN_SEG1_END = DEGREES.of(6.5, 8.6, 90);
+        public static final Pose FAR_GARDEN_SEG2_START = DEGREES.of(6.5, 8.6, 90);
+        public static final Pose FAR_GARDEN_SEG2_END = DEGREES.of(6.5, 8.6, 270);
+        public static final Pose FAR_GARDEN_SEG3_START = DEGREES.of(6.5, 8.6, -90);
+        public static final Pose FAR_GARDEN_SEG3_END = DEGREES.of(6.5, 8.6, 270);
 
         public static final Pose FAR_GARDEN_TO_SIDE_FLOWER_CONTROL = DEGREES.of(65.1152, 47.7503, 0);
         public static final Pose FAR_SIDE_FLOWER = DEGREES.of(SIDE_FLOWER.x(), 47.1188, 180);

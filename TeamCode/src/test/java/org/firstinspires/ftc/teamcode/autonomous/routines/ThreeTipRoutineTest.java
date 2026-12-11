@@ -483,7 +483,7 @@ public class ThreeTipRoutineTest {
                 follower.hold(new Pose(0, 0, target.heading()));
             }
             if (currentState.equals("TO_PARK") && flowerRamp.isRaisePending()) {
-                setElapsedSeconds(flowerRamp, "raiseTimer", 0.6);
+                setElapsedSeconds(flowerRamp, "raiseTimer", 1.1); // past both the 0.5 s and path-start waits
             }
 
             routine.update();
@@ -569,7 +569,8 @@ public class ThreeTipRoutineTest {
 
     @Test public void detectionTogglePersistsAcrossSelectionsAndBypassesDelayedPreloadWait() {
         AutoMenu menu = new AutoMenu(AutoCatalog.ENTRIES);
-        assertTrue(menu.isHiveDetectionEnabled());
+        assertTrue(menu.isHiveDetectionEnabled()); // on by default
+        assertTrue(menu.selectedConfig().hiveDetectionEnabled);
         menu.toggleHiveDetection();
         menu.move(1); // Red
         menu.enter();
@@ -720,6 +721,7 @@ public class ThreeTipRoutineTest {
         @Override public Pose pose() { return pose; }
         @Override public boolean isBusy() { return busy; }
         @Override public double remainingDistance() { return 10; }
+        @Override public double completion() { return 1; } // follow() puts the robot at the path's end
 
         @Override public void stop() {
             stopCommands++;

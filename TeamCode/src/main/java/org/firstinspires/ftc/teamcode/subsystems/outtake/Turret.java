@@ -236,6 +236,15 @@ public class Turret implements Subsystem {
         return Math.abs(turretTargetPos - realPos) * turretRangeDeg <= tolDeg;
     }
 
+    /**
+     * Real (encoder) turret within tolDeg of the target, for checks that need the turret actually there (the
+     * auto Hive checks); falls back to the commanded check when the encoder isn't reading.
+     */
+    public boolean isRealTurretNearTarget(double tolDeg) {
+        if (!isEncoderOk()) return isTurretNearTarget(tolDeg);
+        return Math.abs(turretTargetPos - realPos) * turretRangeDeg <= tolDeg;
+    }
+
     public double getRightTurretOffset(){return rightTurretOffset;}
 
     //---------------- Interface Methods ----------------

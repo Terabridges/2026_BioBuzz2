@@ -41,7 +41,7 @@ public class PickupMovementTest {
     }
 
     @Test public void gardenStrafesLeftOnceWhenNotFullAndComesStraightBack() {
-        Pose retreat = new Pose(10, 21, 0);
+        Pose retreat = new Pose(10, 22, 0);
         when(spinner.getBallCount()).thenReturn(2);
         assertFalse(movement.canLeave(false, collection, PickupMovement.Location.GARDEN));
         verify(collection, never()).start();
@@ -89,12 +89,12 @@ public class PickupMovementTest {
         verify(follower).hold(at(retreat));
 
         when(follower.pose()).thenReturn(new Pose(9.5, 20, 0));
-        flowerAt(1729);
+        flowerAt(1929);
         verify(follower, never()).hold(pickup);
-        flowerAt(1730);
+        flowerAt(1930);
         verify(follower).hold(pickup);
-        flowerAt(2130);
-        flowerAt(2430);
+        flowerAt(2530);
+        flowerAt(2830);
         assertTrue(movement.hasSettledAfterReturn());
     }
 

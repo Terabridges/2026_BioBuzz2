@@ -46,7 +46,7 @@ public class OuttakeControl implements Control {
 
     //---------------- Tunable (Panels) ----------------
     // How much one press on gamepad 2 changes each offset
-    public static double rpmOffsetStep = 25;
+    public static double rpmOffsetStep = 10;
     public static double hoodOffsetStep = 0.01;
     public static double turretOffsetStepDeg = 1;
 

@@ -21,6 +21,19 @@ public final class TwoTipPaths {
     private static final double HIVE_CHECK_END_WALL_SHIFT_INCHES = 3.0;
     private static final double START_SIDE_SHOT_WALL_GAP_INCHES = 3.0;
     private static final Pose RED_SIDE_WALL_CONTROL = new Pose(18, FieldPoses.ThreeTip.SIDE_FLOWER.y());
+    // Garden Hive check spot (2026-12-10): the Side Flower check spot (~33, 43.4: ~25 in. toward the side wall
+    // from the audience Cell, ~11.5 in. further from the Hive center) mirrored onto the checked Cell. HuskyLens
+    // reads the tags from the side; from the old spot behind the rear Cell (~48.5, 113) it never saw one
+    // (12-10 18:26 and 18:41 rlogs), but it did from beside the Hive. The range test read 100% at (31.9, 44.6).
+    private static final double GARDEN_HIVE_CHECK_X = MAX_HIVE_CHECK_DISTANCE_FROM_SIDE_WALL;
+    /**
+     * Where the Garden Hive check looks from. true (default since 2026-12-10): the side spot above; a seen tip
+     * then drives on to the opposite-side shot spot. false: the old spot behind the Cell, which is also the
+     * opposite-side shot spot (the shot fires right there); no tag = curve back along the side wall. Same wait.
+     */
+    public static boolean gardenHiveCheckFromSide = true;
+    private static final double GARDEN_HIVE_CHECK_AUDIENCE_Y =
+            FieldPoses.ThreeTip.SIDE_FLOWER.y() - HIVE_CHECK_END_WALL_SHIFT_INCHES;
 
     // --- Close Paths ---
     public final Path startToGarden;
@@ -86,9 +99,23 @@ public final class TwoTipPaths {
                 intakeStop.y() - direction * HIVE_CHECK_END_WALL_SHIFT_INCHES, intakeStop.heading());
     }
 
+    /** Where the Garden check stops to look at the opposite-side Cell (see gardenHiveCheckFromSide). */
     public static Pose gardenHiveCheckPose(Alliance alliance, StartSide startSide) {
+        if (!gardenHiveCheckFromSide) return gardenOppositeShotPose(alliance, startSide);
+        double y = startSide.opposite() == StartSide.AUDIENCE ? GARDEN_HIVE_CHECK_AUDIENCE_Y
+                : FieldLandmarks.FIELD_SIZE_INCHES - GARDEN_HIVE_CHECK_AUDIENCE_Y;
+        return FieldPoses.forAlliance(new Pose(GARDEN_HIVE_CHECK_X, y, TwoTip.REAR_FLOWER_LINEUP.heading()), alliance);
+    }
+
+    /** Opposite-side Garden shot after a seen tip: the rear Flower line-up, 4 in. closer to that Cell. */
+    public static Pose gardenOppositeShotPose(Alliance alliance, StartSide startSide) {
         return closerToCell(FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance),
                 alliance, startSide.opposite(), 4);
+    }
+
+    /** Check spot to the opposite-side shot: out along the side first, then across, clear of the Hive frame. */
+    public static Path hiveCheckToGardenShot(Pose start, Pose end) {
+        return Paths.curve(start, new Pose(start.x(), end.y()), end).linear(start, end);
     }
 
     public static Pose startingSideHiveCheckPose(Pose nominalPose, Alliance alliance, StartSide startSide) {
@@ -117,6 +144,14 @@ public final class TwoTipPaths {
         return toRearFlowerLineup(start, alliance, FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance));
     }
 
+    /**
+     * Start-side Garden shot to the rear Flower line-up, turning to face the Flower along the way. Nothing is shot
+     * at the line-up on this route, so it doesn't need the shooting heading (and a separate turn) there.
+     */
+    public static Path toRearFlowerFacingFlower(Pose start, Alliance alliance) {
+        return toRearFlowerLineup(start, alliance, FieldPoses.forAlliance(TwoTip.REAR_FLOWER_FACING_WALL, alliance));
+    }
+
     public static Path toRearFlowerLineup(Pose start, Alliance alliance, Pose end) {
         // Keep the curve in the side-wall corridor until it passes the Hive frame.
         return Paths.curve(start, FieldPoses.forAlliance(RED_SIDE_WALL_CONTROL, alliance),
@@ -124,7 +159,10 @@ public final class TwoTipPaths {
                 .linear(start, end);
     }
 
-    public static Path rearFlowerLineupToStartSideShot(Pose start, Pose autoStart, Alliance alliance) {
+    /** Garden check spot back to the start-side shot after no tip, for either check spot. */
+    public static Path gardenHiveCheckToStartSideShot(Pose start, Pose autoStart, Alliance alliance) {
+        if (gardenHiveCheckFromSide) return hiveCheckToStartSideShot(start, autoStart, alliance);
+        // Old spot behind the Cell: curve back out along the side wall, clear of the Hive frame
         Pose end = startSideShotPose(autoStart, alliance);
         return Paths.curve(start, FieldPoses.forAlliance(TwoTip.CROSS_FIELD_CONTROL_3, alliance),
                         FieldPoses.forAlliance(RED_SIDE_WALL_CONTROL, alliance), end)

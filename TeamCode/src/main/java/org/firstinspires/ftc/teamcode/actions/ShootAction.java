@@ -92,6 +92,7 @@ public final class ShootAction implements Action {
         machine.setState(Phase.WAITING_FOR_FEED);
         machine.start();
         result = Result.RUNNING;
+        if (preload) outtake.setPreloadAimOffset(true); // aim autoPreloadTurretOffsetDeg to the left
     }
 
     @Override public void update() {
@@ -130,6 +131,7 @@ public final class ShootAction implements Action {
     private void finish(Result outcome) {
         machine.stop();
         result = outcome;
+        if (preload) outtake.setPreloadAimOffset(false);
         outtake.stopFiring();
         intake.stopFeed();
     }

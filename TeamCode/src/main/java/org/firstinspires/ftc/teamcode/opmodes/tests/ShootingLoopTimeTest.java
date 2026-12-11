@@ -340,8 +340,8 @@ public class ShootingLoopTimeTest extends OpMode {
         switch (next) {
             case FIRE:
                 transfer.openBlocker();
-                transfer.setTransferIn(Intake.firePower);
-                spinnerPower = Intake.firePower;
+                transfer.setTransferIn(Intake.transferFirePower);
+                spinnerPower = Intake.intakeFirePower;
                 break;
             case LOAD:
                 transfer.closeBlocker();

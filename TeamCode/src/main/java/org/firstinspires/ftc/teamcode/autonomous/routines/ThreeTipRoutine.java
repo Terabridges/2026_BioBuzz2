@@ -224,7 +224,6 @@ public final class ThreeTipRoutine implements AutoRoutine {
                             if (flowerCollect.result() == Action.Result.TIMED_OUT) {
                                 context.runMechanism(robot -> robot.intake.collect());
                             }
-                            flowerRamp.scheduleRaise();
                             if (sideFlowerFirst) {
                                 redAudienceHiveCheckPose = TwoTipPaths.sideFlowerHiveCheckPose(
                                         follower.pose(), Alliance.RED);
@@ -233,6 +232,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
                             } else {
                                 follower.follow(sideFlowerToShootPath);
                             }
+                            // Ramp up 40% of the way along the departure (the 0.5 s raise hit the side Flower)
+                            flowerRamp.scheduleRaiseAtCompletion(FlowerRamp.SIDE_FLOWER_RAISE_COMPLETION);
                         })
                 .state(State.CHECK_HIVE_AFTER_SIDE_FLOWER)
                 .transition(this::canLeaveRedAudienceHiveCheck,

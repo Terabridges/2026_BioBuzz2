@@ -83,6 +83,33 @@ public class Vision implements Subsystem {
     }
 
     /**
+     * Latest HuskyLens detections for the rlog: learned IDs (not printed tag numbers) and each tag's center and
+     * size in pixels, in the same order. Empty arrays when nothing is seen or the HuskyLens is off.
+     */
+    public void logHuskyLens() {
+        if (!Logger.isRunning()) return;
+        int n = huskyLensTags.length;
+        int[] ids = new int[n];
+        double[] x = new double[n], y = new double[n], width = new double[n], height = new double[n];
+        for (int i = 0; i < n; i++) {
+            HuskyLens.Block tag = huskyLensTags[i];
+            ids[i] = tag.id;
+            x[i] = tag.x;
+            y[i] = tag.y;
+            width[i] = tag.width;
+            height[i] = tag.height;
+        }
+        Logger.recordOutput("HuskyLens/Enabled", huskyLensEnabled);
+        Logger.recordOutput("HuskyLens/Ready", huskyLensReady);
+        Logger.recordOutput("HuskyLens/TagCount", n);
+        Logger.recordOutput("HuskyLens/LearnedIds", ids);
+        Logger.recordOutput("HuskyLens/X", x);
+        Logger.recordOutput("HuskyLens/Y", y);
+        Logger.recordOutput("HuskyLens/Width", width);
+        Logger.recordOutput("HuskyLens/Height", height);
+    }
+
+    /**
      * Turns HuskyLens reading on or off (on by default). Off: init() skips it and update() never reads it, so
      * it costs no loop time. Set before init(); stop() turns it back on.
      */

@@ -94,7 +94,12 @@ points.
   `FtcRobotController/`** (copy samples out).
 - **Deploy:** `deploySloth` (Sloth hot reload). Afterwards `pushRobotConfigXml` pushes
   `TeamCode/src/main/res/xml/ivy_config.xml` to `/sdcard/FIRST/` on the Control Hub via adb, so **the XML in
-  the repo is the robot's config**.
+  the repo is the robot's config**. The push runs `adb connect 192.168.43.1:5555` and then `adb -s <that> push`
+  (over USB: `-ProbotSerial=<serial>`). *Why:* Sloth disconnects adb when it finishes, and a second adb device
+  (an emulator) makes a plain push fail, so a deploy could install code but leave an old XML on the robot.
+  **On 2026-12-10 a deploy from the stale `feature/integrateVisionForThreeTip` branch (pre-12-08 XML) put
+  the beam sensors on the Expansion Hub: all beams read blocked and the light went green with no balls.**
+  If every beam reads blocked, pull `/sdcard/FIRST/ivy_config.xml` and compare it with the repo first.
 - **Unit tests:** `./gradlew :TeamCode:testDebugUnitTest` (JVM, `returnDefaultValues = true`). **Don't run
   them unless the user asks.** 3 `MechanismLifecycleTest` shooting tests fail: their fake flywheel reports
   speed through `getVelocity()`, but `Shooter` measures it from encoder position. Tests that call
@@ -233,6 +238,13 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   D-pad trim; rlog `Aim/AllianceOffsetDeg`). Added 2026-12-09 because blue shots went left while red looked
   fine. A stopgap: the mirror matches the CAD Cells, so the cause is more likely the blue pose/heading or the real
   Hive position. Check a blue rlog against a known robot position before trusting or growing it.
+  **Innate turret offset:** `Outtake.innateTurretOffset` (0; positive = left, degrees, Panels; both alliances, TeleOp
+  and autos; rlog `Aim/InnateOffsetDeg`). Added 2026-12-10 as a permanent trim (tried +6, set back to 0): gamepad 2 B (`clearOffsets`) and
+  OpMode start reset only the D-pad trim, never this. Total turret offset = D-pad trim + innate + blue offset
+  (+ preload offset during the auto preload).
+  **Auto preload offset:** `Outtake.autoPreloadTurretOffsetDeg` (+6 = 6° left, Panels), added 2026-12-10. On only
+  while `ShootAction.preload` runs (start to finish, incl. its 0.5 s delay; Two Tip, Two Tip Plus, Three Tip,
+  Shoot Preload), via `Outtake.setPreloadAimOffset`. rlog `Aim/PreloadOffsetDeg`.
   **The team thinks the real field is a 180° rotation.** The TeleOp mirror still gives the same result: both
   Cells (y 54.93 / 86.57), the shooting zones and the start corners are symmetric about x = 70.75 *and*
   y = 70.75, and close/far is picked from the robot's y. Mirror vs rotation only matters for one-sided things
@@ -250,7 +262,7 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   (clamp 0.49–0.65); `init()` closes it.
 - **`Intake.updateCommands(firing)`** picks one mode each loop, in priority order:
   1. **OUTTAKING** (driver LT): spinner and transfer full reverse.
-  2. **FIRING** (`outtake.isFiring()`): blocker open, spinner + transfer at `firePower` (0.75, Panels).
+  2. **FIRING** (`outtake.isFiring()`): blocker open, spinner at `intakeFirePower`, transfer at `transferFirePower` (0.6 and 0.65, Panels; one shared `firePower` 0.75 until 2026-12-10).
      *Why below 1.0:* at full power a 4-ball dump takes ~200 ms and the flywheel dips stack.
   3. **INTAKING** (driver RT / `CollectAction`): spinner full; transfer full with 0 balls, **12% once there's
      1+ ball**. **FULL** (count 3 = all beams = 4 balls, `Spinner.MAX_BALLS`): spinner 30%, transfer 20%, so balls are held without jamming the blocker.
@@ -419,6 +431,8 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   (mapping: [huskylens-tags.md](huskylens-tags.md)). Nothing in game logic reads it yet. **Reading it costs
   ~10 ms per loop (up to 120 ms)** over I2C, so MainTeleOp calls `vision.setHuskyLensEnabled(false)`; `stop()`
   turns it back on for the next OpMode (Vision is a singleton). Autos still read it.
+  Measured in auto rlogs (2026-12-09 16:11/16:20, 2026-12-10 16:15; `LoopTimes (ms)/Vision/HuskyLens`): **median
+  ~6–7 ms per loop, p90 ~8, p99 ~10–12, max ~15–19**; HuskyLens Path Test median ~11 ms. Limelight: ~0.1 ms.
 
 ## 9. MainTeleOp and driver controls
 
@@ -516,17 +530,48 @@ code, and ask before assigning empty buttons.
 - **Registered:** **Two Tip** (red, audience side): shoot preload → Garden collect → cross field → shoot →
   rear Flower collect → shoot → park, with stall-protected paths and shimmies while collecting. Every other
   slot is Do Nothing. `ShootPreloadRoutine` exists but isn't registered; Auto Preload Test runs the actions.
+- **Hive detection defaults ON** in the Selectable Auto menu (`AutoMenu.reset`; off by default for part of
+  2026-12-10). Y toggles it. Off = no HuskyLens reads (saves ~6–7 ms per loop) and no Hive checks/waits.
 - **Two Tip Hive checks (HuskyLens, `hiveDetectionEnabled`):** after the Garden, check the opposite-side tags.
   Seen means the preload tipped the Hive, so the Garden shot goes to the opposite side. Not seen means it
-  missed: drive back and shoot the Garden balls at the start side. Two Tip Plus then checks the starting-side
-  tags after the Side Flower to choose that shot's side, **unless the Garden check already sent it back to the
-  start side**: then it skips that check and shoots on the opposite side (`skipStartSideHiveCheck`, 2026-12-09:
-  the start-side retry plus the second check made the final Side Flower pickup run out of auto time).
+  missed: drive back and shoot the Garden balls at the start side. **Two Tip Plus checks the starting-side tags
+  after the Side Flower only when the Garden check saw the tip** (`runStartSideHiveCheck`): seen = shoot the Side
+  Flower balls at the start side, not seen = opposite side. After no tip it skips the check and shoots on the
+  opposite side (2026-12-09: the start-side retry plus the check ran the final Side Flower pickup out of auto
+  time). (Briefly reversed on 2026-12-10 by mistake, then put back.)
+  After a no-tip start-side Garden shot, the cross to the rear Flower (`TwoTipPaths.toRearFlowerFacingFlower`,
+  2026-12-10) turns to face the Flower (90°) along the way instead of arriving at the shooting heading and
+  turning in place.
+  Path Test always drives the check.
+  Both checks poll `HuskyLensHiveTags.seesCell` every loop from the start of the drive to the check spot, latch
+  the first sighting, and wait there up to `GARDEN_HIVE_WAIT_SECONDS` / `START_SIDE_HIVE_WAIT_SECONDS`: **both 1 s**
+  since 2026-12-10 (were 2; the 18:51 side-spot check saw its tag 0.39 s after arriving).
+  **The wait starts only once settled** (2026-12-10): robot under 1 in/s and real turret (encoder) within 2° of
+  target (`Outtake.isTurretSettledOnTarget`), or 1 s after the path ends at most. Why: 19:07 rlog, the path ended at
+  10.6 in/s, the robot took 0.6 s to stop, the 1 s ran out after 0.4 s of steady looking, and the tag (seen in the
+  image center, not every frame at 20–30 px) showed up 0.2 s later. Status shows "settling" meanwhile. **Garden check spot moved 2026-12-10** to `TwoTipPaths.gardenHiveCheckPose`: the Side Flower
+  check spot (~33, 43.4) mirrored onto the checked Cell, so ~(33, 98.1) for the rear Cell, 27.5 in. from its aim
+  point, looking across from the side wall. Seen = drive to the old shot spot (`gardenOppositeShotPose`: rear
+  Flower line-up 4 in. toward the Cell) and shoot there; not seen = straight line back to the start-side shot.
+  Why: 12-10 18:26 and 18:41 rlogs, Hive tipped, zero rear-Cell tags in 3.5 s at the old spot behind the Cell
+  (~48.5, 113, turret on target), but ID 8 seen from beside the Hive (26, 77); the 12-06 range test read 100% at
+  (31.9, 44.6), next to the side check spot. A 5 in. creep tried at 18:41 barely moved (hold steps too small) and
+  was removed. **Switch:** `TwoTipPaths.gardenHiveCheckFromSide` (code only, default true); false = old spot
+  behind the Cell (= opposite-side shot spot, shoots right there), same wait, no creep, curve back along
+  the side wall after no tip. New paths clear the Hive frame by ~1.4–1.9 in. (chassis half-diagonal). **Auto rlogs (since
+  2026-12-10):** `HuskyLens/LearnedIds`, `/X`, `/Y`, `/Width`, `/Height` (parallel arrays, px), `/TagCount`, `/Ready`;
+  `Auto/State`, `Auto/HiveCheck` (active check or empty), `Auto/HiveCheckTargetSide`, `Auto/HiveCheckSeesTarget`. Range test (2026-12-06, audience Cell only): 67–100% of frames
+  matched at 34–50 in.; the rear check pose was never range-tested.
 - **`AutoRoutine`:** nonblocking `start/update/stop`, `result()`. **Routines must not call `follower.update()`
   or `robot.update()`** — `BaseAutoOpMode` does. Mechanism steps go through
   `context.mechanismAction(robot -> ...)` so Path Test can skip them; such routines need `requiresRobot = true`.
-- **Flower ramp:** lowered before a Flower grab (`FlowerRamp.lower`). Every way out of a Flower calls
+- **Flower ramp:** lowered before a Flower grab (`FlowerRamp.lower`). Leaving the rear/end-wall Flower calls
   `scheduleRaise`, which raises it 0.5 s later while the robot drives off; `TO_PARK` waits for that raise.
+  **Side Flower (2026-12-10):** the 0.5 s raise hit the side Flower, so its departures use
+  `scheduleRaiseAtCompletion(SIDE_FLOWER_RAISE_COMPLETION = 0.4)`: up once `Follower.completion()` of the
+  departure path reaches 40% (by distance), or when that path ends, or 1 s if no path starts. Two Tip
+  (`departSideFlower`) and Three Tip. In Two Tip the ramp now stays down through the 2 in. side Flower backup
+  and recovery pickup (it used to go up 0.5 s into the backup) and goes up on the departure. Untried.
   **Timed park** (`BaseAutoOpMode`, 27.5 s, competition autos): ends the routine with `stopForDeadlinePark()`,
   which leaves a lowered ramp down, then raises it 0.5 s into the park drive. Until 2026-12-09 it used `stop()`,
   which raised the ramp at once while still at the Flower and hit it. `stop()` (Driver Station Stop, failures)
@@ -536,9 +581,15 @@ code, and ask before assigning empty buttons.
   `CollectAction.FULL_CONFIRM_SECONDS` (0.15 s; briefly 0.25 on 2026-12-09, lowered again once the beam 1
   hold added 0.25 s before full can read)**, even mid-move; Flower shuts the intake
   off during that wait, Garden keeps it at hold power. `PickupMovement` makes one reset move and comes straight
-  back: **Garden strafes 1 in. left if not full 0.75 s after collecting starts** (team's design, 2026-12-09; it
-  used to be 1.5 in., on the count stalling, and also ran when already full); Flower backs up 1 in. when the
+  back: **Garden strafes 2 in. left if not full 0.75 s after collecting starts** (2 in. since 2026-12-10, 1 in. on
+  2026-12-09 (team's design); it used to be 1.5 in., on the count stalling, and also ran when already full); each leg (out, back) ends within 0.35 in. or after 0.6 s (0.4 s until 2026-12-10); Flower backs up 1 in. when the
   count stops rising for 0.75 s, `EnableShootingAction` (aim + spin up continuously).
+- **Garden intake pose:** `FieldPoses.TwoTip.GARDEN` (**6.5**, **8.6**, 270°; x was 8.5 until 2026-12-10, moved 2 in. toward the side wall; ~2.1 in. past it), moved 0.6 in. away from the Garden wall on
+  2026-12-10 (was y 8.0, ~1.2 in. past the wall; now ~0.6 in. past it; the far-route Garden poses match). The front touches at y ~9.19
+  (robotHalfLength 8.19 + 1 in. wall). The approach is a `StallProtectedPathAction`: no 0.25 in. of progress
+  for 0.35 s stops the drive, and a stall counts as arrived. Rlogs before the move: the robot stopped at red-frame
+  y 9.7–11.4 (2026-12-09 16:11/16:20, 2026-12-10 16:15), and on 12-10 it bounced off the wall from 9.5 to 11.4
+  before the stall check stopped it. Check the next rlog for where it stops (untried at 8.6).
 - **Preload and standard after-path shots share a 0.5 s delay** (Panels `ShootAction.postPathDelaySeconds`).
   During spin-up, preload also waits for the flywheel to stay within `Outtake.rpmTolerance` (50 RPM) for
   `Shooter.shotSettleTimeMs` (150 ms). Leaving the RPM window restarts the settling period. The preload's
@@ -661,7 +712,7 @@ code, and ask before assigning empty buttons.
   this log a 25–60 RPM drop shows ~45–75 ms after ball 1 hits (the 50 ms RPM window), and pre-fire noise alone
   reaches ~50 below target. No beam flags ball 1 either: the balls touch, so beam 4 stays blocked until the
   last ball passes (~350–450 ms) and beam 1 clears ~140–270 ms after fire start. Untested ideas for ball 2: a
-  time-based boost from fire start, lower `Intake.firePower`, or a feed pause after ball 1.
+  time-based boost from fire start, lower `Intake.intakeFirePower`/`transferFirePower`, or a feed pause after ball 1.
 - **The 0.04 turret end margin:** no lockups so far, but it hasn't run much. Keep checking that
   `Turret/EncoderVolts` never jumps between ~3.2 V and ~0.3 V; if it does during fast turns, widen
   `turretEndMargin`.

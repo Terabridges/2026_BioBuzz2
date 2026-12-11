@@ -49,6 +49,14 @@ public class Outtake implements Subsystem {
     // -3 = 3 deg right, added 2026-12-09 because blue shots went left (red looked fine). A stopgap: the
     // cause (blue pose/heading, or the real Hive vs the CAD Cells) isn't known yet. Applies to TeleOp and autos.
     public static double blueTurretOffsetDeg = -3;
+    // Permanent extra turret angle on both alliances, degrees, positive = counterclockwise (left), like the
+    // D-pad trim. Unlike the D-pad trim, gamepad 2 B (clear offsets) and OpMode start don't reset it; change it
+    // in Panels or here. Added 2026-12-10 (tried +6, set back to 0). Applies to TeleOp and autos, on top of the blue
+    // offset (blue total = innate + blueTurretOffsetDeg).
+    public static double innateTurretOffset = 0;
+    // Extra turret angle for the auto preload shot only, degrees, positive = counterclockwise (left). On from
+    // ShootAction.preload's start to its end (setPreloadAimOffset), on top of the other offsets. Added 2026-12-10.
+    public static double autoPreloadTurretOffsetDeg = 6;
     // TeleOp turret speed (servo units/s; 1.0 = 480 deg/s, the normal speed) while the robot is inside
     // TurretAim.cellSwitchBand (6 in. either side of the center line) and until the swing after a Cell switch
     // finishes. The switch itself happens as the robot leaves the band, so the band alone wouldn't slow the
@@ -65,6 +73,7 @@ public class Outtake implements Subsystem {
     private boolean trackingEnabled;
     private boolean zoneRequired = true; // TeleOp; autonomous turns it off (setZoneRequired)
     private boolean autonomousAiming; // set by setAutonomousAiming
+    private boolean preloadAimOffset; // set by setPreloadAimOffset
     private boolean flywheelEnabled;
     private AutomaticFireRequest automaticRequest = AutomaticFireRequest.NONE;
     private boolean confirmingEmpty;
@@ -193,6 +202,9 @@ public class Outtake implements Subsystem {
         }
     }
 
+    /** Real turret (encoder when it reads) within tolDeg of its target: settled for a HuskyLens Hive check. */
+    public boolean isTurretSettledOnTarget(double tolDeg) { return turret.isRealTurretNearTarget(tolDeg); }
+
     /** Whether the turret (real position when the encoder works) is close enough for a manual shot to start. */
     public boolean isTurretReadyForManual() { return turret.isTurretNearTarget(manualTurretToleranceDeg); }
 
@@ -234,6 +246,13 @@ public class Outtake implements Subsystem {
         return aim.getAlliance() == Alliance.BLUE ? blueTurretOffsetDeg : 0;
     }
 
+    /** Adds autoPreloadTurretOffsetDeg to the aim while on (the auto preload shot only). */
+    public void setPreloadAimOffset(boolean on) { preloadAimOffset = on; }
+
+    private double preloadTurretOffsetDeg() {
+        return preloadAimOffset ? autoPreloadTurretOffsetDeg : 0;
+    }
+
     private boolean hasValidAutomaticShot() {
         return trackingEnabled && flywheelEnabled && shooter.getTargetRPM() > 0
                 && (!zoneRequired || aim.isInZone()) && aim.getCell() == targetCell;
@@ -261,7 +280,9 @@ public class Outtake implements Subsystem {
         TurretAim.Cell aimCell = aim.getCell();
         if (lastAimCell != null && aimCell != lastAimCell) cellSwingActive = true;
         lastAimCell = aimCell;
-        double turretAngle = aim.getTurretAngle() + Math.toRadians(turretOffsetDeg + allianceTurretOffsetDeg());
+        double turretAngle = aim.getTurretAngle()
+                + Math.toRadians(turretOffsetDeg + innateTurretOffset + allianceTurretOffsetDeg()
+                        + preloadTurretOffsetDeg());
         if (!autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand())) {
             turret.aimAt(turretAngle, cellSwitchTurretVel);
         } else {
@@ -335,6 +356,7 @@ public class Outtake implements Subsystem {
     @Override
     public void init(){
         lastHood = Double.NaN;
+        preloadAimOffset = false;
         shooter.init();
         turret.init();
         lights.init();
@@ -357,6 +379,8 @@ public class Outtake implements Subsystem {
         Logger.recordOutput("Aim/TurretAngleDeg", Math.toDegrees(aim.getTurretAngle()));
         Logger.recordOutput("Aim/TurretOffsetDeg", turretOffsetDeg);
         Logger.recordOutput("Aim/AllianceOffsetDeg", allianceTurretOffsetDeg());
+        Logger.recordOutput("Aim/InnateOffsetDeg", innateTurretOffset);
+        Logger.recordOutput("Aim/PreloadOffsetDeg", preloadTurretOffsetDeg());
         Logger.recordOutput("Aim/CellSwitchSlow", !autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand()));
         turret.logPsiKitData();
     }

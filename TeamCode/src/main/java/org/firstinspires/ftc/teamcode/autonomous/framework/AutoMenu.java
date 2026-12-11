@@ -46,14 +46,15 @@ public final class AutoMenu {
         sideCursor = 0;
         alliance = null;
         side = null;
+        // Hive detection (HuskyLens) starts ON (it was off by default for part of 2026-12-10); Y turns it off
+        hiveDetectionEnabled = true;
         selected = entries.get(0);
-        selectedConfig = selected.config;
+        selectedConfig = selected.config.withHiveDetectionEnabled(hiveDetectionEnabled);
         adjustedHiveWaitSeconds = null;
         adjustedPartnerWaitSeconds = null;
         adjustedParkSpot = null;
         confirmed = false;
         routineConfirmed = false;
-        hiveDetectionEnabled = true;
     }
 
     public AutoCatalog.Entry selected() { return selected; }
