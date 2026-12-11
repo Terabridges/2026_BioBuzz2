@@ -51,6 +51,18 @@ tasks.register('pushRobotConfigXml') {
             throw new GradleException("Android platform-tools adb not found: ${adb}")
         }
 
+        // Sloth runs "adb disconnect" when deploySloth finishes, and a plain "adb push" refuses to run when
+        // an emulator is also attached ("more than one device/emulator"). Either one made this push fail
+        // silently after a successful code deploy (2026-12-10), leaving an old config on the robot. So
+        // reconnect and name the robot explicitly. Over USB, pass -ProbotSerial=<serial from adb devices>.
+        def robotSerial = project.findProperty('robotSerial') ?: '192.168.43.1:5555'
+        if (robotSerial.contains(':')) {
+            execOps.exec {
+                commandLine adb.absolutePath, 'connect', robotSerial
+                ignoreExitValue = true
+            }
+        }
+
         def xmlDir = project.file('src/main/res/xml')
         robotConfigXmlFiles.each { fileName ->
             def sourceFile = new File(xmlDir, fileName)
@@ -58,7 +70,7 @@ tasks.register('pushRobotConfigXml') {
                 throw new GradleException("Robot configuration XML not found: ${sourceFile}")
             }
             execOps.exec {
-                commandLine adb.absolutePath, 'push', sourceFile.absolutePath, '/sdcard/FIRST/'
+                commandLine adb.absolutePath, '-s', robotSerial, 'push', sourceFile.absolutePath, '/sdcard/FIRST/'
             }
         }
     }

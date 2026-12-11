@@ -39,7 +39,7 @@
 * A: In INIT: start in the far corner (used when no auto ran first). During the match: reset pose, far corner (our side wall, back against the rear wall, facing the audience), and clear offsets
 * X: In INIT: start in the close corner (the default). During the match: reset pose, close corner (our side wall, back against the audience wall, facing away from the audience), and clear offsets
 * Y: Switch target Cell (close / far), same as gamepad 1 Down
-* B: clear offsets (turret offset goes back to +5°, its starting value)
+* B: clear offsets
 * Down: offset hood down
 * Left: offset turret left
 * Up: offset hood up

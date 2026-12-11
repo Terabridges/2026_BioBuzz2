@@ -5,7 +5,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.pedropathing.drivetrain.Drivetrain;
@@ -24,9 +26,14 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.AutoConfig;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoMenu;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoRoutine;
+import org.firstinspires.ftc.teamcode.autonomous.framework.ParkSpot;
 import org.firstinspires.ftc.teamcode.autonomous.framework.StartSide;
+import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
+import org.firstinspires.ftc.teamcode.autonomous.paths.ThreeTipPaths;
+import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
+import org.firstinspires.ftc.teamcode.config.RobotGeometry;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim.Cell;
 import org.mockito.Mockito.*;
@@ -74,20 +81,16 @@ public class ThreeTipRoutineTest {
             updateWithButton(routine, true);
         }
 
-        String[] labels = {
-                "1. closeStartToGarden",
-                "2. closeGardenToSideFlower",
-                "3. closeSideFlowerToShoot",
-                "4. closeShootToPark"
-        };
-        for (int i = 0; i < follower.paths.size(); i++) {
-            System.out.println(i < labels.length ? labels[i] : "Path " + (i + 1));
-            printPath(follower.paths.get(i));
-        }
-
-        assertEquals("Audience side should execute all 4 paths", 4, follower.paths.size());
-        assertRedPark(follower.paths.get(3));
-        assertEquals(1, follower.turnCommands);
+        // Path Test drives the tags-seen route: Side Flower line-up, approach, check, start-side shot, Garden,
+        // start-side shot, park
+        assertEquals("Red Audience should execute all 7 paths", 7, follower.paths.size());
+        assertPose(TwoTipPaths.sideFlowerLineup(Alliance.RED), follower.paths.get(0).endPose());
+        assertPose(FieldPoses.ThreeTip.SIDE_FLOWER, follower.paths.get(1).endPose());
+        assertPose(redStartSideShot(), follower.paths.get(3).endPose());
+        assertPose(ThreeTipPaths.redAudienceGarden(), follower.paths.get(4).endPose());
+        assertPose(redStartSideShot(), follower.paths.get(5).endPose());
+        assertRedPark(follower.paths.get(6));
+        assertEquals(0, follower.turnCommands);
         assertEquals(AutoRoutine.Result.SUCCEEDED, routine.result());
         System.out.println("==========================================\n");
     }
@@ -173,10 +176,8 @@ public class ThreeTipRoutineTest {
         menu.move(-1); // Three Tip (Delayed Start)
         menu.enter();
         assertEquals(farEntry, menu.selected());
-        assertEquals(5, menu.selectedConfig().maxHiveWaitSeconds);
-        menu.adjustWait(-1);
-        menu.adjustWait(-1);
-        menu.adjustWait(-1);
+        assertEquals(1, menu.selectedConfig().maxHiveWaitSeconds);
+        menu.adjustWait(1);
         menu.back();
         assertFalse(menu.isRoutineConfirmed());
         menu.adjustWait(1);
@@ -205,7 +206,7 @@ public class ThreeTipRoutineTest {
     }
 
     @Test
-    public void testShotTimeout_SkipsRemainingScoringAndParks() throws Exception {
+    public void testRedAudiencePreloadTimeout_ContinuesToSideFlower() throws Exception {
         follower.pose = closeEntry.config.startPose;
         Robot mockRobot = createMockRobot();
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(true);
@@ -214,22 +215,138 @@ public class ThreeTipRoutineTest {
                 new AutoContext(closeEntry.config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
 
         routine.start();
-        routine.update(); // Transitions from WAIT_FOR_HIVE_PRELOAD -> SHOOT_PRELOAD
-
-        // Swap the private shoot Action with a mock reporting TIMED_OUT
         Action timedOutShoot = mock(Action.class);
         when(timedOutShoot.result()).thenReturn(Action.Result.TIMED_OUT);
         setField(routine, "preloadShot", timedOutShoot);
 
         routine.update();
-        routine.update(); // Enter the parking state.
         assertEquals(AutoRoutine.Result.RUNNING, routine.result());
-        assertEquals(1, follower.paths.size());
-        assertRedPark(follower.paths.get(0));
+        assertTrue(routine.state().contains("Side Flower"));
+        verify(mockRobot.intake).collect();
+    }
 
+    @Test
+    public void redAudienceWaitsForAudienceTagsThenPicksTheGardenOrPark() throws Exception {
+        assertEquals(AutoConfig.THREE_TIP_HIVE_CHECK_SECONDS, closeEntry.config.maxHiveWaitSeconds);
+        assertFalse(closeEntry.config.hasPartnerWait());
+        runRedAudienceWithHiveResult(false);
+        runRedAudienceWithHiveResult(true);
+    }
+
+    private void runRedAudienceWithHiveResult(boolean sideFlowerTag) throws Exception {
+        follower.paths.clear();
+        follower.pose = closeEntry.config.startPose;
+        Robot robot = createMockRobot();
+        AutoRoutine routine = closeEntry.create(
+                new AutoContext(closeEntry.config, follower, robot, AutoContext.Mode.COMPETITION));
+        Action shot = mock(Action.class);
+        when(shot.result()).thenReturn(Action.Result.SUCCEEDED);
+        setField(routine, "preloadShot", shot);
+        setField(routine, "shoot", shot);
+        setField(routine, "sideFlowerShot", shot);
+        setField(routine, "startSideGardenShot", shot);
+        Action collection = mock(Action.class);
+        when(collection.isFinished()).thenReturn(true);
+        when(collection.result()).thenReturn(Action.Result.SUCCEEDED);
+        setField(routine, "flowerCollect", collection);
+        setField(routine, "gardenCollect", collection);
+
+        routine.start();
+        routine.update();
+        // Line up with the ramp up (like Two Tip Plus), lower it, then creep in
+        assertPose(TwoTipPaths.sideFlowerLineup(Alliance.RED), follower.paths.get(0).endPose());
+        verify(robot.intake.ramp, never()).setRampDown();
         follower.busy = false;
         routine.update();
-        assertEquals(AutoRoutine.Result.TIMED_OUT, routine.result());
+        assertTrue(routine.state().contains("Lower ramp"));
+        verify(robot.intake.ramp).setRampDown();
+        routine.update();
+        assertEquals(1, follower.paths.size());
+        setElapsedSeconds(routine, "rampTimer", TwoTipRoutine.RAMP_LOWER_SECONDS + 0.01);
+        routine.update();
+        assertPose(FieldPoses.ThreeTip.SIDE_FLOWER, follower.paths.get(1).endPose());
+        follower.busy = false;
+        routine.update();
+        Pose checkPose = follower.paths.get(2).endPose();
+        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.x() + 18, checkPose.x(), 1e-6);
+        assertEquals(FieldPoses.ThreeTip.SIDE_FLOWER.y() - 3, checkPose.y(), 1e-6);
+        finishRedAudienceHiveCheck(routine, robot, sideFlowerTag, AutoConfig.THREE_TIP_HIVE_CHECK_SECONDS);
+        // Same shot spots as Two Tip Plus
+        assertPose(sideFlowerTag ? redStartSideShot() : FieldPoses.TwoTip.REAR_FLOWER_LINEUP,
+                follower.paths.get(3).endPose());
+        follower.busy = false;
+        routine.update();
+        assertTrue(routine.state().contains("Shoot Side Flower"));
+        routine.update();
+        if (sideFlowerTag) {
+            // Audience Cell up: Garden, then shoot it at the start side too
+            // 2 in. deeper toward the side wall than Two Tip Plus's Garden
+            assertPose(ThreeTipPaths.redAudienceGarden(), follower.paths.get(4).endPose());
+            assertEquals(FieldPoses.ThreeTip.GARDEN.x() - 2, follower.paths.get(4).endPose().x(), 1e-6);
+            // Curves into the corner through Two Tip Plus's Garden control point, not a straight line
+            Pose gardenMid = follower.paths.get(4).get(0.5);
+            Pose lineMid = new Pose((redStartSideShot().x() + FieldPoses.ThreeTip.GARDEN.x()) / 2,
+                    (redStartSideShot().y() + FieldPoses.ThreeTip.GARDEN.y()) / 2, 0);
+            assertTrue("Garden path should curve", gardenMid.distance(lineMid) > 3);
+            follower.busy = false;
+            routine.update();
+            assertPose(redStartSideShot(), follower.paths.get(5).endPose());
+            follower.busy = false;
+            routine.update();
+            assertTrue(routine.state().contains("Shoot Garden before Park"));
+            routine.update();
+            routine.update();
+            assertEquals(7, follower.paths.size());
+        } else {
+            // Timed out: shot the opposite Cell, straight to park (no Garden)
+            routine.update();
+            assertEquals(5, follower.paths.size());
+        }
+        assertRedPark(follower.paths.get(follower.paths.size() - 1));
+        assertPathsClearHiveFrame(follower.paths);
+        verify(robot.outtake, times(1)).setTargetCell(Cell.CLOSE);
+        verify(robot.outtake, times(sideFlowerTag ? 0 : 1)).setTargetCell(Cell.FAR);
+    }
+
+    private Pose redStartSideShot() {
+        return new Pose(closeEntry.config.startPose.x(), RobotGeometry.robotHalfLength + 3,
+                closeEntry.config.startPose.heading());
+    }
+
+    private void finishRedAudienceHiveCheck(AutoRoutine routine, Robot robot, boolean tagSeen, double timeout)
+            throws Exception {
+        int pathCount = follower.paths.size();
+        // This tag belongs to the opposite Cell and may be present throughout the check.
+        when(robot.vision.hasHuskyLensTag(5)).thenReturn(true);
+        when(robot.vision.hasHuskyLensTag(12)).thenReturn(tagSeen);
+        routine.update();
+        assertEquals(pathCount, follower.paths.size());
+        when(robot.vision.hasHuskyLensTag(12)).thenReturn(false);
+        follower.busy = false;
+        routine.update();
+        if (!tagSeen) {
+            setElapsedSeconds(routine, "waitTimer", timeout - 0.1);
+            routine.update();
+            assertEquals(pathCount, follower.paths.size());
+            setElapsedSeconds(routine, "waitTimer", timeout);
+            routine.update();
+        }
+        assertEquals(pathCount + 1, follower.paths.size());
+        verify(robot.vision, never()).hasHuskyLensTag(5);
+    }
+
+    private static void assertPathsClearHiveFrame(List<Path> paths) {
+        double frameLeft = FieldLandmarks.FIELD_CENTER_INCHES - FieldLandmarks.HIVE_FRAME_WIDTH_INCHES / 2;
+        double frameNear = FieldLandmarks.FIELD_CENTER_INCHES - FieldLandmarks.HIVE_FRAME_DEPTH_INCHES / 2;
+        double frameRear = FieldLandmarks.FIELD_CENTER_INCHES + FieldLandmarks.HIVE_FRAME_DEPTH_INCHES / 2;
+        double chassisRadius = Math.hypot(RobotGeometry.robotHalfLength, RobotGeometry.robotHalfWidth);
+        for (Path path : paths) {
+            for (int sample = 0; sample <= 100; sample++) {
+                Pose point = path.get(sample / 100.0);
+                assertTrue("Hive clearance at " + point, point.x() + chassisRadius < frameLeft
+                        || point.y() + chassisRadius < frameNear || point.y() - chassisRadius > frameRear);
+            }
+        }
     }
 
     @Test
@@ -239,24 +356,22 @@ public class ThreeTipRoutineTest {
         when(mockRobot.vision.hasHuskyLensTag()).thenReturn(true);
 
         AutoMenu menu = new AutoMenu(AutoCatalog.ENTRIES);
-        menu.move(1); // Red
-        menu.enter();
-        menu.enter(); // Audience
-        menu.move(-1); // Three Tip
-        assertFalse(menu.isRoutineConfirmed());
-        menu.adjustWait(1);
-        menu.enter();
-        assertEquals(closeEntry, menu.selected());
-        assertEquals(4, menu.selectedConfig().partnerWaitSeconds);
-        assertFalse(menu.selectedConfig().hasHiveWait());
-        menu.adjustWait(1);
+        menu.enter(); // Blue
         menu.move(1);
-        assertFalse(menu.isRoutineConfirmed());
+        menu.enter(); // Rear (Blue's mirror of Red audience: Two Tip Plus first)
+        menu.move(1); // Three Tip
+        menu.enter();
+        assertEquals(blueCounterpart(closeEntry), menu.selected());
+        // Blue rear mirrors Red audience: the D-pad wait is the Hive check timeout, no partner wait
+        assertEquals(AutoConfig.THREE_TIP_HIVE_CHECK_SECONDS, menu.selectedConfig().maxHiveWaitSeconds);
+        assertFalse(menu.selectedConfig().hasPartnerWait());
         menu.adjustWait(1);
-        assertEquals(5, menu.selectedConfig().partnerWaitSeconds);
+        assertEquals(AutoConfig.THREE_TIP_HIVE_CHECK_SECONDS + 1, menu.selectedConfig().maxHiveWaitSeconds);
 
+        // The Garden-first route (detection off) with a partner wait still recovers from a stalled path
+        AutoConfig config = menu.selectedConfig().withHiveDetectionEnabled(false).withPartnerWaitSeconds(5);
         AutoRoutine routine = menu.selected().create(
-                new AutoContext(menu.selectedConfig(), follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
+                new AutoContext(config, follower, mockRobot, AutoContext.Mode.COMPETITION, aDown::get));
 
         // Mock shoot as immediately succeeded so we quickly reach TO_GARDEN
         Action instantShoot = mock(Action.class);
@@ -299,8 +414,8 @@ public class ThreeTipRoutineTest {
     @Test
     public void testCloseSide_AllScenariosMatrix() throws Exception {
         System.out.println("=== RUNNING CLOSE 3-TIP SCENARIO MATRIX (8 Permutations) ===");
-        runStateMatrix(closeEntry.config);
-        runStateMatrix(blueCounterpart(closeEntry).config);
+        // Garden-first route (detection off) with a partner wait
+        runStateMatrix(blueCounterpart(closeEntry).config.withHiveDetectionEnabled(false).withPartnerWaitSeconds(4));
         System.out.println("==============================================================\n");
     }
 
@@ -346,6 +461,8 @@ public class ThreeTipRoutineTest {
         when(mockShoot.result()).thenReturn(shot ? Action.Result.SUCCEEDED : Action.Result.TIMED_OUT);
         when(mockShoot.isFinished()).thenReturn(true);
         setField(routine, "shoot", mockShoot);
+        setField(routine, "sideFlowerShot", mockShoot);
+        setField(routine, "startSideGardenShot", mockShoot);
         setField(routine, "preloadShot", mockShoot);
 
         StallProtectedPathAction mockPath = mock(StallProtectedPathAction.class);
@@ -402,7 +519,7 @@ public class ThreeTipRoutineTest {
                 follower.hold(new Pose(0, 0, target.heading()));
             }
             if (currentState.equals("TO_PARK") && flowerRamp.isRaisePending()) {
-                setElapsedSeconds(flowerRamp, "raiseTimer", 0.6);
+                setElapsedSeconds(flowerRamp, "raiseTimer", 1.1); // past both the 0.5 s and path-start waits
             }
 
             routine.update();
@@ -412,10 +529,11 @@ public class ThreeTipRoutineTest {
         // 4. Assert and Print
         AutoRoutine.Result expectedResult = shot ? AutoRoutine.Result.SUCCEEDED : AutoRoutine.Result.TIMED_OUT;
         assertEquals("Routine should complete correctly based on shot success", expectedResult, routine.result());
+        assertTrue("Routine should attempt the side Flower shot before parking", flow.contains("SHOOT_SIDE_FLOWER"));
         Cell preloadCell = config.startSide == StartSide.REAR ? Cell.FAR : Cell.CLOSE;
         verify(mockRobot.outtake).enableShooting(config.alliance, preloadCell);
         verify(mockRobot.outtake, never()).setTargetCell(preloadCell);
-        if (config.redRouteSide() == StartSide.REAR && shot) {
+        if (config.redRouteSide() == StartSide.REAR) {
             verify(mockRobot.outtake).setTargetCell(preloadCell.opposite());
         } else {
             verify(mockRobot.outtake, never()).setTargetCell(preloadCell.opposite());
@@ -426,6 +544,21 @@ public class ThreeTipRoutineTest {
         System.out.println();
     }
 
+    @Test public void menuListsTwoTipPlusThenThreeTipFirstAndParksAtTheAllianceDefault() {
+        for (Alliance alliance : Alliance.values()) {
+            StartSide side = alliance == Alliance.RED ? StartSide.AUDIENCE : StartSide.REAR;
+            List<String> names = new ArrayList<>();
+            for (AutoCatalog.Entry entry : AutoCatalog.ENTRIES) {
+                if (entry.config.alliance == alliance && entry.config.startSide == side) names.add(entry.config.name);
+                if (entry.config.alliance == alliance) {
+                    assertEquals(alliance == Alliance.RED ? ParkSpot.BOTTOM : ParkSpot.TOP, entry.config.parkSpot);
+                }
+            }
+            assertEquals(java.util.Arrays.asList("Two Tip Plus", "Three Tip", "Park Only", "Preload + Park",
+                    "Two Tip"), names);
+        }
+    }
+
     @Test public void blueScoringPathsRotateRedGeometryAndHeadings() {
         for (AutoCatalog.Entry red : AutoCatalog.ENTRIES) {
             if (red.config.alliance != Alliance.RED || !red.requiresRobot) continue;
@@ -434,13 +567,14 @@ public class ThreeTipRoutineTest {
             assertFalse(redPaths.isEmpty());
             assertEquals(redPaths.size(), bluePaths.size());
             if (red.config.name.equals("Two Tip Plus")) {
-                assertEquals(7, redPaths.size());
-                assertEquals(26, redPaths.get(3).endPose().x(), 1e-6);
-                assertEquals(0, FieldPoses.ThreeTip.SIDE_FLOWER.distance(redPaths.get(4).endPose()), 1e-6);
-                assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(5).endPose()), 1e-6);
-                Pose park = redPaths.get(6).endPose();
+                // Garden, Hive check spot, opposite-side shot spot, rear Flower, Side Flower line-up, ...
+                assertEquals(9, redPaths.size());
+                assertEquals(26, redPaths.get(4).endPose().x(), 1e-6);
+                assertEquals(0, FieldPoses.ThreeTip.SIDE_FLOWER.distance(redPaths.get(5).endPose()), 1e-6);
+                assertEquals(0, FieldPoses.TwoTip.REAR_FLOWER_LINEUP.distance(redPaths.get(7).endPose()), 1e-6);
+                Pose park = redPaths.get(8).endPose();
                 assertEquals(12, park.x(), 1e-6);
-                assertEquals(116, park.y(), 1e-6);
+                assertEquals(106.75, park.y(), 1e-6);
             }
             for (int i = 0; i < redPaths.size(); i++) {
                 for (int sample = 0; sample <= 20; sample++) {
@@ -458,11 +592,72 @@ public class ThreeTipRoutineTest {
     }
 
     private List<Path> runPathTest(AutoCatalog.Entry entry) {
+        return runPathTest(entry, entry.config);
+    }
+
+    @Test public void detectionOffUsesTheDirectTwoTipShotsAndGardenFirstThreeTip() {
+        AutoCatalog.Entry plus = AutoCatalog.ENTRIES.stream()
+                .filter(candidate -> candidate.config.alliance == Alliance.RED
+                        && candidate.config.name.equals("Two Tip Plus"))
+                .findFirst().orElseThrow(AssertionError::new);
+        for (AutoCatalog.Entry route : new AutoCatalog.Entry[]{plus, blueCounterpart(plus)}) {
+            AutoConfig config = route.config.withHiveDetectionEnabled(false);
+            List<Path> paths = runPathTest(route, config);
+            assertEquals(7, paths.size());
+            Pose oppositeShot = FieldPoses.forAlliance(FieldPoses.TwoTip.REAR_FLOWER_LINEUP, config.alliance);
+            assertPose(oppositeShot, paths.get(1).endPose());
+            assertPose(oppositeShot, paths.get(5).endPose());
+            assertPose(paths.get(4).endPose(), paths.get(5).get(0));
+        }
+
+        AutoConfig config = closeEntry.config.withHiveDetectionEnabled(false);
+        List<Path> paths = runPathTest(closeEntry, config);
+        assertEquals(4, paths.size());
+        assertFalse(config.hasPartnerWait()); // Red Three Tip: no partner wait since 2026-12-10
+        assertPose(FieldPoses.ThreeTip.GARDEN, paths.get(0).endPose());
+        assertPose(FieldPoses.ThreeTip.SIDE_FLOWER, paths.get(1).endPose());
+    }
+
+    @Test public void detectionTogglePersistsAcrossSelectionsAndBypassesDelayedPreloadWait() {
+        AutoMenu menu = new AutoMenu(AutoCatalog.ENTRIES);
+        assertTrue(menu.isHiveDetectionEnabled()); // on by default
+        assertTrue(menu.selectedConfig().hiveDetectionEnabled);
+        menu.toggleHiveDetection();
+        menu.move(1); // Red
+        menu.enter();
+        menu.move(1); // Rear
+        menu.enter();
+        menu.move(-1); // Three Tip (Delayed Start)
+        menu.enter();
+        assertEquals(farEntry, menu.selected());
+        assertFalse(menu.selectedConfig().hasHiveWait());
+        menu.cycleParkSpot();
+        assertFalse(menu.selectedConfig().hiveDetectionEnabled);
+        menu.toggleHiveDetection();
+        assertTrue(menu.selectedConfig().hasHiveWait());
+        menu.toggleHiveDetection();
+
+        for (AutoCatalog.Entry route : AutoCatalog.ENTRIES) {
+            if (!route.config.hasHiveWait()) continue;
+            Robot robot = createMockRobot();
+            AutoContext context = new AutoContext(route.config.withHiveDetectionEnabled(false),
+                    follower, robot, AutoContext.Mode.COMPETITION);
+            AutoRoutine routine = route.create(context);
+            routine.start();
+            routine.update();
+            assertTrue(routine.state().contains("Shoot preload"));
+            verifyNoInteractions(robot.vision);
+        }
+        menu.reset();
+        assertTrue(menu.isHiveDetectionEnabled());
+    }
+
+    private List<Path> runPathTest(AutoCatalog.Entry entry, AutoConfig config) {
         follower.paths.clear();
-        follower.pose = entry.config.startPose;
+        follower.pose = config.startPose;
         follower.busy = false;
         aDown.set(false);
-        AutoRoutine routine = entry.create(new AutoContext(entry.config, follower, null,
+        AutoRoutine routine = entry.create(new AutoContext(config, follower, null,
                 AutoContext.Mode.PATH_TEST, aDown::get));
         routine.start();
         for (int step = 0; step < 40 && !routine.isFinished(); step++) {
@@ -537,8 +732,13 @@ public class ThreeTipRoutineTest {
     private static void assertRedPark(Path path) {
         Pose end = path.endPose();
         assertEquals(12.0, end.x(), 1e-6);
-        assertEquals(100.0, end.y(), 1e-6);
+        assertEquals(106.75, end.y(), 1e-6);
         assertEquals(FieldPoses.RED_PARK.heading(), end.heading(), 1e-6);
+    }
+
+    private static void assertPose(Pose expected, Pose actual) {
+        assertEquals(0, expected.distance(actual), 1e-6);
+        assertEquals(0, Math.IEEEremainder(expected.heading() - actual.heading(), 2 * Math.PI), 1e-6);
     }
 
     private void updateWithButton(AutoRoutine routine, boolean pressed) {
@@ -572,6 +772,7 @@ public class ThreeTipRoutineTest {
         @Override public Pose pose() { return pose; }
         @Override public boolean isBusy() { return busy; }
         @Override public double remainingDistance() { return 10; }
+        @Override public double completion() { return 1; } // follow() puts the robot at the path's end
 
         @Override public void stop() {
             stopCommands++;

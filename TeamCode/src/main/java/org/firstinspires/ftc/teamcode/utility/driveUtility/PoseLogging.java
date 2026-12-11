@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.utility.driveUtility;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 
+import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.psilynx.psikit.core.Logger;
 import org.psilynx.psikit.core.wpi.math.Pose2d;
@@ -10,8 +11,6 @@ import org.psilynx.psikit.core.wpi.math.Rotation2d;
 
 public final class PoseLogging {
     private static final double INCHES_TO_METERS = 0.0254;
-    private static final double FIELD_SIZE_IN = 144.0;
-    private static final double FIELD_HALF_IN = FIELD_SIZE_IN * 0.5;
     public static void logMainPoseDetails(Robot robot, Follower follower) {
         if (robot == null || robot.outtake == null || robot.outtake.turret == null || robot.vision == null) {
             return;
@@ -58,8 +57,8 @@ public final class PoseLogging {
         double pedroYIn = pedroPose.y();
         double pedroHeadingRad = pedroPose.heading();
 
-        double ftcXIn = FIELD_HALF_IN - pedroYIn;
-        double ftcYIn = pedroXIn - FIELD_HALF_IN;
+        double ftcXIn = FieldLandmarks.FIELD_CENTER_INCHES - pedroYIn;
+        double ftcYIn = pedroXIn - FieldLandmarks.FIELD_CENTER_INCHES;
         double ftcHeadingRad = wrapRad(pedroHeadingRad + (Math.PI * 0.5));
 
         return new Pose2d(
@@ -74,8 +73,8 @@ public final class PoseLogging {
         double pedroXIn = pedroPose.x();
         double pedroYIn = pedroPose.y();
 
-        double ftcXIn = FIELD_HALF_IN - pedroYIn;
-        double ftcYIn = pedroXIn - FIELD_HALF_IN;
+        double ftcXIn = FieldLandmarks.FIELD_CENTER_INCHES - pedroYIn;
+        double ftcYIn = pedroXIn - FieldLandmarks.FIELD_CENTER_INCHES;
 
         return new double[]{
                 ftcXIn * INCHES_TO_METERS,

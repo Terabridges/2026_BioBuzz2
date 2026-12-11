@@ -1,14 +1,20 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
 import static org.junit.Assert.*;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.PwmControl;
@@ -17,7 +23,9 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.actions.CollectAction;
@@ -26,6 +34,7 @@ import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.firstinspires.ftc.teamcode.control.outtake.OuttakeControl;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Intake;
+import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Shooter;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
@@ -37,6 +46,7 @@ import org.junit.Test;
 public class MechanismLifecycleTest {
     private final Map<String, Double> powers = new HashMap<>();
     private final Map<String, Double> servoPositions = new HashMap<>();
+    private final Set<String> blockedBeams = new HashSet<>();
     private double flywheelVelocity;
     private double batteryVoltage;
     private String failingMotor;
@@ -59,6 +69,9 @@ public class MechanismLifecycleTest {
                         }
                         if (method.getName().equals("getVoltage") && type == VoltageSensor.class) {
                             return batteryVoltage;
+                        }
+                        if (method.getName().equals("getState") && type == DigitalChannel.class) {
+                            return blockedBeams.contains(name);
                         }
                         if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
                         if (method.getName().equals("equals")) return proxy == args[0];
@@ -176,13 +189,24 @@ public class MechanismLifecycleTest {
         double nominalPower = powers.get("flywheel");
         assertEquals((Shooter.p + Shooter.f) * 100, nominalPower, 1e-9);
 
+        // Below 12 V (a dip or brownout) is treated as 12 V: compensation never boosts above nominal
         batteryVoltage = 10;
         shooter.update();
-        assertEquals(nominalPower * 1.2, powers.get("flywheel"), 1e-9);
+        assertEquals(nominalPower, powers.get("flywheel"), 1e-9);
 
+        batteryVoltage = 14;
+        shooter.update();
+        assertEquals(nominalPower * 12.0 / 14.0, powers.get("flywheel"), 1e-9);
+
+        // The highest recent reading is the battery level, so a lower reading (a dip) doesn't add power
+        batteryVoltage = 13;
+        shooter.update();
+        assertEquals(nominalPower * 12.0 / 14.0, powers.get("flywheel"), 1e-9);
+
+        // An invalid reading is ignored; the recent level stays
         batteryVoltage = Double.NaN;
         shooter.update();
-        assertEquals(nominalPower, powers.get("flywheel"), 1e-9);
+        assertEquals(nominalPower * 12.0 / 14.0, powers.get("flywheel"), 1e-9);
 
         batteryVoltage = 10;
         shooter.setTargetRPM(2000);
@@ -274,10 +298,16 @@ public class MechanismLifecycleTest {
         Intake intake = new Intake(map);
         intake.init();
         Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        outtake.shooter = spy(outtake.shooter);
+        doReturn(true).when(outtake.shooter).isAtRPM(anyDouble());
         ShootAction shot = new ShootAction(outtake, intake, () -> true, 5, true);
         shot.start();
         shot.update();
         assertEquals(Action.Result.RUNNING, shot.result());
+        outtake.updateShooting(0);
+        assertTrue(outtake.isReadyToFire());
+        assertFalse(outtake.isAutomaticFiring());
 
         Thread.sleep(225);
         shot.update();
@@ -286,69 +316,181 @@ public class MechanismLifecycleTest {
         assertTrue(outtake.isFlywheelEnabled());
     }
 
-    @Test public void postPathShotWaitsBeforeRequestingFeed() throws InterruptedException {
+    @Test public void preloadAndPostPathShotsWaitTheSameTimeBeforeRequestingFeed() throws InterruptedException {
         Intake intake = new Intake(map);
         Outtake outtake = mock(Outtake.class);
         double previousDelay = ShootAction.postPathDelaySeconds;
         try {
             ShootAction.postPathDelaySeconds = 0.5;
-            ShootAction shot = ShootAction.afterPath(outtake, intake, 5, false);
-            shot.start();
-            shot.update();
+            ShootAction afterPath = ShootAction.afterPath(outtake, intake, 5, false);
+            ShootAction preload = ShootAction.preload(outtake, intake, () -> true, 5);
+            afterPath.start();
+            preload.start();
+            afterPath.update();
+            preload.update();
             verify(outtake, never()).requestFire();
-            assertEquals(Action.Result.RUNNING, shot.result());
+            verify(outtake, never()).requestFireAtSettledSpeed();
 
             Thread.sleep(550);
-            shot.update();
+            afterPath.update();
+            preload.update();
             verify(outtake).requestFire();
+            verify(outtake).requestFireAtSettledSpeed();
         } finally {
             ShootAction.postPathDelaySeconds = previousDelay;
         }
     }
 
-    @Test public void shootingFinishesAfterConfirmedEmptyAndKeepsSpinupEnabled() throws InterruptedException {
+    @Test public void afterPathShotCanUseThePreloadAimOffset() {
+        Intake intake = new Intake(map);
+        Outtake outtake = mock(Outtake.class);
+        ShootAction plain = ShootAction.afterPath(outtake, intake, 5, false);
+        plain.start();
+        plain.stop();
+        verify(outtake, never()).setPreloadAimOffset(anyBoolean());
+
+        ShootAction startSide = ShootAction.afterPath(outtake, intake, 5, false, () -> true, () -> true);
+        startSide.start();
+        verify(outtake).setPreloadAimOffset(true);
+        verify(outtake, never()).setPreloadAimOffset(false);
+        startSide.stop();
+        verify(outtake).setPreloadAimOffset(false);
+    }
+
+    @Test public void preloadRequiresContinuousTimeInRangeAndLatchesTheFeed() throws InterruptedException {
+        Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        outtake.shooter = spy(outtake.shooter);
+        double[] rpmError = {50};
+        doAnswer(call -> rpmError[0] <= call.<Double>getArgument(0)).when(outtake.shooter).isAtRPM(anyDouble());
+        Shooter.shotSettleTimeMs = 150;
+        double previousReadyDelay = Shooter.preloadReadyDelayMs;
+        Shooter.preloadReadyDelayMs = 200;
+        try {
+            outtake.requestFireAtSettledSpeed();
+            outtake.updateShooting(2);
+            assertTrue(outtake.isReadyToFire());
+            assertFalse(outtake.isAutomaticFiring());
+
+            rpmError[0] = 51;
+            outtake.updateShooting(2);
+            Thread.sleep(170);
+            rpmError[0] = 50;
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
+
+            // Settled after 150 ms, then the preload's extra 200 ms before it feeds
+            Thread.sleep(170);
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
+
+            Thread.sleep(200);
+            outtake.updateShooting(2);
+            assertTrue(outtake.isAutomaticFiring());
+
+            rpmError[0] = 51;
+            outtake.updateShooting(1);
+            assertTrue(outtake.isAutomaticFiring());
+        } finally {
+            Shooter.preloadReadyDelayMs = previousReadyDelay;
+        }
+    }
+
+    @Test public void preloadTimeoutAllowsFeedingAtUnsettledSpeedForABoundedTime() throws InterruptedException {
+        Intake intake = new Intake(map);
+        intake.init();
+        intake.spinner.setBallCount(2);
+        Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        double previousDelay = ShootAction.postPathDelaySeconds;
+        try {
+            ShootAction.postPathDelaySeconds = 0;
+            ShootAction shot = ShootAction.preload(outtake, intake, () -> true, 0.2);
+            shot.start();
+            shot.update();
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
+
+            Thread.sleep(220);
+            shot.update();
+            outtake.setTargetCell(TurretAim.Cell.FAR);
+            outtake.updateShooting(2);
+            assertFalse(outtake.isAutomaticFiring());
+
+            outtake.setTargetCell(TurretAim.Cell.CLOSE);
+            outtake.updateShooting(2);
+            assertEquals(Action.Result.RUNNING, shot.result());
+            assertFalse(outtake.isAtShotSpeed());
+            assertTrue(outtake.isAutomaticFiring());
+
+            Thread.sleep(1000);
+            shot.update();
+            assertEquals(Action.Result.TIMED_OUT, shot.result());
+            assertFalse(outtake.isAutomaticFiring());
+            assertIntakeStopped();
+        } finally {
+            ShootAction.postPathDelaySeconds = previousDelay;
+        }
+    }
+
+    @Test public void shootingFeedsThroughBlindSlotThenFinishesAfterConfirmedEmpty() throws InterruptedException {
         Intake intake = new Intake(map);
         intake.init();
         Outtake outtake = preparedOuttake();
+        outtake.setZoneRequired(false);
+        outtake.shooter = spy(outtake.shooter);
+        doReturn(true).when(outtake.shooter).isAtRPM(anyDouble());
         ShootAction shot = new ShootAction(outtake, intake, () -> true, 5);
         shot.start();
         shot.update();
         assertFalse(shot.isFinished()); // Empty before feeding is not a completed shot.
         intake.spinner.setBallCount(1);
         outtake.updateShooting(1);
-        flywheelVelocity = outtake.shooter.RPMToVel(outtake.shooter.getTargetRPM());
-        outtake.shooter.update();
-        outtake.updateShooting(1);
         shot.update();
         assertTrue(outtake.isFiring());
 
         intake.spinner.setBallCount(0);
         shot.update();
+        outtake.updateShooting(intake.spinner.getBallCount());
+        intake.updateCommands(outtake.isFiring());
+        intake.update();
+        assertEquals(Intake.Mode.FIRING, intake.getMode());
+        assertTrue(powers.get("spinner") > 0);
         assertFalse(shot.isFinished());
+
+        // The ball reaches the next beam before empty confirmation finishes.
+        intake.spinner.setBallCount(1);
+        shot.update();
+        outtake.updateShooting(intake.spinner.getBallCount());
+        assertTrue(outtake.isAutomaticFiring());
+
+        intake.spinner.setBallCount(0);
+        shot.update();
         Thread.sleep(225);
         shot.update();
 
         assertEquals(Action.Result.SUCCEEDED, shot.result());
         assertFalse(outtake.isFiring());
+        assertIntakeStopped();
         assertTrue(outtake.isFlywheelEnabled());
     }
 
     @Test public void collectionKeepsRunningIfTheBallCountDropsDuringConfirmation() throws InterruptedException {
         Intake intake = new Intake(map);
         intake.init();
-        CollectAction collect = new CollectAction(intake, 4, 5, 0.15);
+        CollectAction collect = new CollectAction(intake, Spinner.MAX_BALLS, 5, 0.15);
         collect.start();
 
-        intake.spinner.setBallCount(4);
+        intake.spinner.setBallCount(Spinner.MAX_BALLS);
         collect.update();
-        intake.spinner.setBallCount(2);
+        intake.spinner.setBallCount(Spinner.MAX_BALLS - 1);
         Thread.sleep(175);
         collect.update();
         intake.updateCommands(false);
         assertEquals(Action.Result.RUNNING, collect.result());
         assertEquals(Intake.Mode.INTAKING, intake.getMode());
 
-        intake.spinner.setBallCount(4);
+        intake.spinner.setBallCount(Spinner.MAX_BALLS);
         collect.update();
         assertEquals(Action.Result.RUNNING, collect.result());
         Thread.sleep(175);
@@ -368,6 +510,72 @@ public class MechanismLifecycleTest {
         collect.update();
         intake.updateCommands(false);
         intake.update();
+        assertEquals(Action.Result.SUCCEEDED, collect.result());
+        assertIntakeStopped();
+    }
+
+    @Test public void gardenCollectionFinishesAsSoonAsFull() {
+        Intake intake = new Intake(map);
+        intake.init();
+        CollectAction collect = CollectAction.forGarden(intake, 5, 0.0);
+        collect.start();
+        intake.spinner.setBallCount(2);
+        collect.update();
+        intake.updateCommands(false);
+        assertEquals(Action.Result.RUNNING, collect.result());
+
+        intake.spinner.setBallCount(3);
+        collect.update();
+        intake.updateCommands(false);
+        intake.update();
+        assertEquals(Action.Result.SUCCEEDED, collect.result());
+        assertIntakeStopped();
+    }
+
+    @Test public void flowerCollectionPausesForAFullLoadAndResumesIfABeamClears() throws InterruptedException {
+        Intake intake = new Intake(map);
+        intake.init();
+        CollectAction collect = CollectAction.forFlower(intake, 5, 0.15);
+        collect.start();
+        intake.updateCommands(false);
+        blockedBeams.add("distance_1");
+        blockedBeams.add("distance_3");
+        blockedBeams.add("distance_4");
+        // A ball just reaching beam 1 doesn't count yet (Spinner.beam1HoldSeconds): it may be rolling past
+        for (int sample = 0; sample < 7; sample++) intake.update();
+        assertEquals(2, intake.spinner.getBallCount());
+        collect.update();
+        intake.updateCommands(false);
+        assertEquals(Intake.Mode.INTAKING, intake.getMode());
+
+        Thread.sleep(275);
+        for (int sample = 0; sample < 7; sample++) intake.update();
+        // One ball per blocked beam, even with the spinner running (it read 2 before the 2026-12-09 fix)
+        assertEquals(3, intake.spinner.getBallCount());
+
+        collect.update();
+        intake.updateCommands(false);
+        intake.update();
+        assertIntakeStopped();
+        assertEquals(Action.Result.RUNNING, collect.result());
+
+        blockedBeams.remove("distance_1");
+        intake.update();
+        collect.update();
+        intake.updateCommands(false);
+        intake.update();
+        assertEquals(Intake.Mode.INTAKING, intake.getMode());
+        assertTrue(powers.get("spinner") > 0);
+
+        blockedBeams.add("distance_1");
+        Thread.sleep(275);
+        intake.update();
+        collect.update();
+        intake.updateCommands(false);
+        for (int sample = 0; sample < 7; sample++) intake.update();
+        assertEquals(3, intake.spinner.getBallCount());
+        Thread.sleep(175);
+        collect.update();
         assertEquals(Action.Result.SUCCEEDED, collect.result());
         assertIntakeStopped();
     }

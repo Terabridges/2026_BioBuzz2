@@ -5,29 +5,29 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
 
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 
 /**
  * Works out where the turret should point from the robot's field pose. Pure math: it never touches hardware.
  * Call {@link #update} once per loop with the follower's pose, then read the results.
  *
- * <p>Team field frame (Pedro): inches, 0–144, (0, 0) is the audience-side corner on the left, +x runs right along
+ * <p>Team field frame (Pedro): inches, 0–141.5, (0, 0) is the audience-side corner on the left, +x runs right along
  * the audience wall, +y runs away from the audience. Heading is in radians, counterclockwise positive.
  *
  * <p>Which Cell: the robot can only shoot the Cell on its own half of the field, so it aims at the close Cell
- * while it's on the audience half (y below 72) and the far Cell on the other half, whether or not that Cell is
- * the one facing up. A band around y = 72 stops it flicking back and forth while the robot sits on the line.
+ * while it's on the audience half and the far Cell on the other half, whether or not that Cell is the one
+ * facing up. A band around the centerline stops it flicking back and forth while the robot sits on the line.
  */
 @Configurable
 public class TurretAim {
 
-    //---------------- Field (red; blue is mirrored across x = 72) ----------------
-    // Far Cell = close Cell mirrored across the hive's tilt line (y = 72): y = 144 - 50.7. Not measured yet
-//    public static double redFarCellX = 56.8, redFarCellY = 93.3;     // away from the audience
-//    public static double redCloseCellX = 56.8, redCloseCellY = 50.7; // toward the audience. Measured
-    public static double redFarCellX = 59.25, redFarCellY = 87.8;     // away from the audience
-    public static double redCloseCellX = 59.25, redCloseCellY = 56.2; // toward the audience. Measured
+    //---------------- Field (red; blue is mirrored across the centerline) ----------------
+    public static double redFarCellX = FieldLandmarks.RED_HIVE_REAR_CELL_UP_AIM.x();
+    public static double redFarCellY = FieldLandmarks.RED_HIVE_REAR_CELL_UP_AIM.y();
+    public static double redCloseCellX = FieldLandmarks.RED_HIVE_AUDIENCE_CELL_UP_AIM.x();
+    public static double redCloseCellY = FieldLandmarks.RED_HIVE_AUDIENCE_CELL_UP_AIM.y();
 
-    public static double cellSwitchY = 72;    // the hive pivot line
+    public static double cellSwitchY = FieldLandmarks.FIELD_CENTER_INCHES; // the hive pivot line
     public static double cellSwitchBand = 6;  // inches past the line before switching Cells
     // Target shift (added 2026-11-27): when the robot is off to the side of the Cell, move the aim point
     // sideways (along x, away from the robot) by shiftDepthFactor * lateral / depth inches, at most
@@ -37,15 +37,12 @@ public class TurretAim {
     public static double shiftDepthFactor = 7.5;
     public static double maxTargetShift = 7.0;
 
-    //---------------- Shooting zone (red; blue is mirrored across x = 72) ----------------
-    // Where TeleOp auto shoot is allowed to fire from (autonomous ignores it): the first row of tiles (24 in.)
-    // plus a third of the second row behind the Cell it's aiming at, and tile columns 2-4 counted from the left
-    // wall (user, 2026-11-29; was rows 1-2, columns 1-5). For the red close Cell that's x 24 to 96 and y from
-    // the audience wall to 32; the far Cell's zone is the same thing from the far wall (y 112 to 144).
-    // Blue's is mirrored across x = 72 (x 48 to 120). Measured with the robot's center
-    public static double zoneSideMin = 24; // inches from the left wall (red): column 2 starts here
-    public static double zoneSideMax = 96; // inches from the left wall (red): column 4 ends here
-    public static double zoneDepth = 32;   // inches from the wall behind the Cell: row 1 + a third of row 2
+    //---------------- Shooting zone (red; blue is mirrored across the centerline) ----------------
+    // TeleOp auto shooting uses columns 2–4 from the alliance's side wall and one and a third rows
+    // from the end wall behind the target Cell. The edge row is trimmed by the perimeter.
+    public static double zoneSideMin = FieldLandmarks.tileSeam(1);
+    public static double zoneSideMax = FieldLandmarks.tileSeam(4);
+    public static double zoneDepth = FieldLandmarks.tileSeam(1) + FieldLandmarks.TILE_SIZE_INCHES / 3.0;
 
     //---------------- Robot ----------------
     // Where the turret pivot sits relative to the robot's center, in the robot's frame (inches).
@@ -71,12 +68,16 @@ public class TurretAim {
         public Cell opposite() { return this == CLOSE ? FAR : CLOSE; }
     }
 
-    private static final double FIELD_SIZE = 144;
     private final ShooterData shooterData = new ShooterData(); // for the flight-time table
 
     //---------------- State ----------------
     private Alliance alliance;
+    // Per aim, unlike leadEnabled (a static that would carry into the next OpMode). Autonomous turns it off: it
+    // only fires once the robot has slowed, and the lead switching off at leadMinSpeed made the aim jump ~3.4°
+    // right as it fired (2026-12-06 auto rlog: far-Cell shots started ~3° left while the turret caught up).
+    private boolean leadAllowed = true;
     private Cell cell = null; // picked on the first update from which half the robot is on
+    private double robotY = Double.NaN; // from the last update that picks the Cell
 
     //---------------- Results ----------------
     private double turretX, turretY;
@@ -105,6 +106,12 @@ public class TurretAim {
         update(pose.x(), pose.y(), pose.heading(), velocity.vx, velocity.vy);
     }
 
+    /** Points directly at the selected Cell for camera tracking. */
+    public void updateForFixedCell(Pose pose, Cell targetCell) {
+        cell = targetCell;
+        updateAim(pose.x(), pose.y(), pose.heading(), 0, 0, false);
+    }
+
     /** Aims as if the robot were still (no lead). */
     public void update(double x, double y, double heading) {
         update(x, y, heading, 0, 0);
@@ -118,8 +125,12 @@ public class TurretAim {
      * @param vy      robot velocity along field y, inches per second
      */
     public void update(double x, double y, double heading, double vx, double vy) {
+        robotY = y;
         updateCell(y);
+        updateAim(x, y, heading, vx, vy, true);
+    }
 
+    private void updateAim(double x, double y, double heading, double vx, double vy, boolean compensateShot) {
         // The robot spins around its center but the turret is off-center, so its field position
         // moves around the robot as it turns. Rotate the offset by the heading to find it.
         double cos = Math.cos(heading);
@@ -131,10 +142,10 @@ public class TurretAim {
         targetX = far ? redFarCellX : redCloseCellX;
         targetY = far ? redFarCellY : redCloseCellY;
         if (alliance == Alliance.BLUE) {
-            targetX = FIELD_SIZE - targetX;
+            targetX = FieldLandmarks.FIELD_SIZE_INCHES - targetX;
         }
 
-        if (targetShiftEnabled) {
+        if (compensateShot && targetShiftEnabled) {
             double lateralOffset = targetX - turretX;
 
             // Calculate the straight-line depth from the turret to the target plane
@@ -158,7 +169,7 @@ public class TurretAim {
         }
 
         realDistance = Math.hypot(targetX - turretX, targetY - turretY);
-        updateLead(vx, vy);
+        updateLead(vx, vy, compensateShot);
 
         double dx = aimX - turretX;
         double dy = aimY - turretY;
@@ -166,18 +177,18 @@ public class TurretAim {
         turretAngle = wrapAngle(Math.atan2(dy, dx) - heading);
 
         // Zone: flip the robot's position so one check works for both alliances and both Cells
-        double fromSideWall = alliance == Alliance.BLUE ? FIELD_SIZE - x : x;
-        double fromBackWall = far ? FIELD_SIZE - y : y;
+        double fromSideWall = alliance == Alliance.BLUE ? FieldLandmarks.FIELD_SIZE_INCHES - x : x;
+        double fromBackWall = far ? FieldLandmarks.FIELD_SIZE_INCHES - y : y;
         inZone = fromSideWall >= zoneSideMin && fromSideWall <= zoneSideMax && fromBackWall <= zoneDepth;
     }
 
     // Picks the aim point. Uses the robot center's velocity for the turret: the pivot is only 0.75 in. off
     // center, so the extra speed it gets from the robot turning is too small to matter
-    private void updateLead(double vx, double vy) {
+    private void updateLead(double vx, double vy, boolean compensateShot) {
         aimX = targetX;
         aimY = targetY;
         flightTime = 0;
-        leading = leadEnabled && Math.hypot(vx, vy) > leadMinSpeed;
+        leading = compensateShot && leadEnabled && leadAllowed && Math.hypot(vx, vy) > leadMinSpeed;
         if (!leading) return;
 
         double aimDistance = realDistance;
@@ -215,6 +226,10 @@ public class TurretAim {
     //---------------- Getters ----------------
     public Alliance getAlliance() { return alliance; }
 
+    /** Whether this aim may lead for robot motion (on by default; leadEnabled must also be on). */
+    public void setLeadAllowed(boolean allowed) { leadAllowed = allowed; }
+    public boolean isLeadAllowed() { return leadAllowed; }
+
     /** The Cell being aimed at, or null before the first update. */
     public Cell getCell() { return cell; }
 
@@ -247,6 +262,9 @@ public class TurretAim {
 
     /** True when the robot's center is in the shooting zone for the Cell being aimed at. */
     public boolean isInZone() { return inZone; }
+
+    /** Whether the robot is within cellSwitchBand of the Cell switch line (the band where the Cell can flip). */
+    public boolean isInCellSwitchBand() { return Math.abs(robotY - cellSwitchY) <= cellSwitchBand; }
 
     public double getTargetX() { return targetX; }
     public double getTargetY() { return targetY; }

@@ -36,10 +36,10 @@ public class ShooterData {
     // Back in use 2026-12-01 (user).
     private void addRPMData() {
         rpmLUT.add(MIN_DISTANCE, MIN_RPM);
-        rpmLUT.add(22.6, 2010); // 2030 measured, set to match 30.0 in. (user, 2026-12-01)
-        rpmLUT.add(30.0, 2010); // 2070 measured, -60 (user, 2026-12-01)
-        rpmLUT.add(37.3, 2065); // 2080 measured, -15 (user, 2026-12-01)
-        rpmLUT.add(41.7, 2080);
+        rpmLUT.add(22.6, 2015); // 2010
+        rpmLUT.add(30.0, 2015); // 2010
+        rpmLUT.add(37.3, 2075); // 2065
+        rpmLUT.add(41.7, 2095); //2080
         rpmLUT.add(48.5, 2150);
         rpmLUT.add(51.8, 2150);
         rpmLUT.add(65.0, 2270);
@@ -51,11 +51,11 @@ public class ShooterData {
         angleLUT.add(MIN_DISTANCE, MIN_ANGLE);
         angleLUT.add(22.6, 0.490);
         angleLUT.add(30.0, 0.610);
-        angleLUT.add(37.3, 0.680);
-        angleLUT.add(41.7, 0.710);
+        angleLUT.add(37.3, 0.690); //0.680
+        angleLUT.add(41.7, 0.730); //0.710
         angleLUT.add(48.5, 0.780);
-        angleLUT.add(51.8, 0.780);
-        angleLUT.add(65.0, 0.800);
+        angleLUT.add(51.8, 0.800); //0.780
+        angleLUT.add(65.0, 0.810); //0.800
         angleLUT.add(87.5, 0.820);
         angleLUT.add(MAX_DISTANCE, MAX_ANGLE);
     }

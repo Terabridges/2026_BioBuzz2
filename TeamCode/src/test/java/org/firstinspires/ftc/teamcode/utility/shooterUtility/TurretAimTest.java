@@ -4,13 +4,14 @@ import static org.junit.Assert.*;
 
 import com.pedropathing.math.Pose;
 import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
+import org.firstinspires.ftc.teamcode.autonomous.paths.FieldLandmarks;
 import org.firstinspires.ftc.teamcode.autonomous.paths.FieldPoses;
 import org.junit.After;
 import org.junit.Test;
 
 /**
- * The shooting zone: row 1 plus a third of row 2 behind the Cell being aimed at (32 in.), tile columns 2-4 from
- * the alliance's side wall (x 24-96 for red, mirrored for blue).
+ * The shooting zone: row 1 plus a third of row 2 behind the Cell being aimed at, tile columns 2–4 from
+ * the alliance's side wall (x 22.75–94.75 for red, mirrored for blue).
  */
 public class TurretAimTest {
     private static boolean inZone(Alliance alliance, double x, double y) {
@@ -22,6 +23,9 @@ public class TurretAimTest {
     @Test public void redCloseZoneIsRowOneAndAThirdOfRowTwoInColumnsTwoToFour() {
         assertTrue(inZone(Alliance.RED, 30, 8));
         assertTrue(inZone(Alliance.RED, 90, 30));
+        assertTrue(inZone(Alliance.RED, 22.75, 30.75));
+        assertTrue(inZone(Alliance.RED, 94.75, 30.75));
+        assertFalse(inZone(Alliance.RED, 94.8, 30));
         assertFalse(inZone(Alliance.RED, 12, 8));   // first column
         assertFalse(inZone(Alliance.RED, 100, 8));  // fifth column
         assertFalse(inZone(Alliance.RED, 60, 36));  // more than a third into row two
@@ -29,26 +33,54 @@ public class TurretAimTest {
 
     @Test public void farCellZoneIsTheSameThingFromTheFarWall() {
         assertTrue(inZone(Alliance.RED, 48, 120));
-        assertFalse(inZone(Alliance.RED, 48, 108)); // more than 32 in. from the far wall
+        assertTrue(inZone(Alliance.RED, 48, 110.75));
+        assertFalse(inZone(Alliance.RED, 48, 110.7));
         assertFalse(inZone(Alliance.RED, 12, 120)); // first column
     }
 
     @Test public void blueZoneIsRedMirrored() {
-        assertTrue(inZone(Alliance.BLUE, 114, 8));  // mirror of red x 30
-        assertTrue(inZone(Alliance.BLUE, 54, 30));  // mirror of red x 90
+        assertTrue(inZone(Alliance.BLUE, 111.5, 8)); // mirror of red x 30
+        assertTrue(inZone(Alliance.BLUE, 51.5, 30)); // mirror of red x 90
+        assertTrue(inZone(Alliance.BLUE, 46.75, 8));
+        assertFalse(inZone(Alliance.BLUE, 46.7, 8));
         assertFalse(inZone(Alliance.BLUE, 132, 8)); // first column from blue's wall
-        assertFalse(inZone(Alliance.BLUE, 44, 8));  // fifth column from blue's wall
     }
 
     @Test public void autonomousShootingSpotsAreInTheZone() {
         // Not required in auto (Outtake.setZoneRequired(false)), but nice to know they'd also pass in TeleOp
-        assertTrue(inZone(Alliance.RED, 31.6, 9.2));  // audience start preload
-        assertTrue(inZone(Alliance.RED, 48, 119));     // Two Tip garden shot
+        Pose preload = FieldPoses.RED_AUDIENCE_START;
+        Pose gardenShot = FieldPoses.TwoTip.REAR_FLOWER_LINEUP;
+        assertTrue(inZone(Alliance.RED, preload.x(), preload.y()));
+        assertTrue(inZone(Alliance.RED, gardenShot.x(), gardenShot.y()));
     }
 
     @Test public void blueAutonomousStartAimsAtTheRotatedRedHiveCell() {
         assertRotatedAim(FieldPoses.RED_REAR_START, FieldPoses.BLUE_AUDIENCE_START, TurretAim.Cell.CLOSE);
         assertRotatedAim(FieldPoses.RED_AUDIENCE_START, FieldPoses.BLUE_REAR_START, TurretAim.Cell.FAR);
+    }
+
+    @Test public void cameraTrackingKeepsTheSelectedCellAcrossTheFieldCenter() {
+        TurretAim.targetShiftEnabled = true;
+        TurretAim aim = new TurretAim(Alliance.BLUE);
+        double farCellX = FieldLandmarks.FIELD_SIZE_INCHES - TurretAim.redFarCellX;
+        Pose audience = new Pose(110, 25, Math.PI / 2);
+        Pose rear = new Pose(105, 115, 3 * Math.PI / 2);
+
+        aim.updateForFixedCell(audience, TurretAim.Cell.FAR);
+        double audienceAngle = aim.getTurretAngle();
+        assertEquals(TurretAim.Cell.FAR, aim.getCell());
+        assertEquals(farCellX, aim.getAimX(), 1e-9);
+        assertEquals(TurretAim.redFarCellY, aim.getAimY(), 1e-9);
+
+        aim.updateForFixedCell(rear, TurretAim.Cell.FAR);
+        assertEquals(TurretAim.Cell.FAR, aim.getCell());
+        assertEquals(farCellX, aim.getAimX(), 1e-9);
+        assertEquals(TurretAim.redFarCellY, aim.getAimY(), 1e-9);
+        assertNotEquals(audienceAngle, aim.getTurretAngle(), 1e-9);
+
+        aim.updateForFixedCell(rear, TurretAim.Cell.CLOSE);
+        assertEquals(TurretAim.Cell.CLOSE, aim.getCell());
+        assertEquals(TurretAim.redCloseCellY, aim.getAimY(), 1e-9);
     }
 
     private static void assertRotatedAim(Pose redStart, Pose blueStart, TurretAim.Cell blueCell) {
@@ -58,8 +90,8 @@ public class TurretAimTest {
         blue.update(blueStart);
 
         assertEquals(blueCell, blue.getCell());
-        assertEquals(144 - red.getTargetX(), blue.getTargetX(), 1e-6);
-        assertEquals(144 - red.getTargetY(), blue.getTargetY(), 1e-6);
+        assertEquals(141.5 - red.getTargetX(), blue.getTargetX(), 1e-6);
+        assertEquals(141.5 - red.getTargetY(), blue.getTargetY(), 1e-6);
         assertEquals(0, TurretAim.wrapAngle(blue.getTurretAngle() - red.getTurretAngle()), 1e-6);
     }
 
@@ -179,15 +211,17 @@ public class TurretAimTest {
         System.out.println("\n=== TargetX Grid (Red Alliance) ===");
         System.out.printf("%-10s", "Y \\ X");
 
-        for (int x = 0; x <= 144; x += 24) {
-            System.out.printf("%-10d", x);
+        double[] grid = {0, FieldLandmarks.tileSeam(1), FieldLandmarks.tileSeam(2), FieldLandmarks.tileSeam(3),
+                FieldLandmarks.tileSeam(4), FieldLandmarks.tileSeam(5), FieldLandmarks.FIELD_SIZE_INCHES};
+        for (double x : grid) {
+            System.out.printf("%-10.2f", x);
         }
         System.out.println();
 
-        for (int y = 0; y <= 144; y += 24) {
-            System.out.printf("%-10d", y);
+        for (double y : grid) {
+            System.out.printf("%-10.2f", y);
 
-            for (int x = 0; x <= 144; x += 24) {
+            for (double x : grid) {
                 aiming.update(x, y, heading);
                 System.out.printf("%-10.2f", aiming.getTargetX());
             }
@@ -201,20 +235,17 @@ public class TurretAimTest {
         TurretAim aiming = new TurretAim(Alliance.RED);
         double heading = Math.PI / 2.0;
 
-        // Red Close Cell base coordinates: X = 59.25, Y = 56.2
-        // We put the robot at X = 48, creating a lateral offset of 11.25 inches.
+        double robotX = TurretAim.redCloseCellX - 11.25;
 
         // 1. Test at 24 inches depth
-        // Robot Y = 56.2 - 24 = 32.2
-        aiming.update(48, 32.2, heading);
+        aiming.update(robotX, TurretAim.redCloseCellY - 24, heading);
         double closeTargetX = aiming.getTargetX();
 
         // 2. Test at 96 inches depth
-        // Robot Y = 56.2 - 96 = -39.8
-        aiming.update(48, -39.8, heading);
+        aiming.update(robotX, TurretAim.redCloseCellY - 96, heading);
         double farTargetX = aiming.getTargetX();
 
-        System.out.println("Base Target: 59.25");
+        System.out.println("Base Target: " + TurretAim.redCloseCellX);
         System.out.println("TargetX at 24 inches deep: " + closeTargetX);
         System.out.println("TargetX at 96 inches deep: " + farTargetX);
 
@@ -227,6 +258,6 @@ public class TurretAimTest {
 
         // Ensure it shifts in the correct direction (robot on left, target shifts right)
         assertTrue("Target should shift to the right when robot is on the left",
-                closeTargetX > 59.25);
+                closeTargetX > TurretAim.redCloseCellX);
     }
 }

@@ -9,7 +9,6 @@ import org.firstinspires.ftc.teamcode.control.Control;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Shooter;
-import org.firstinspires.ftc.teamcode.subsystems.outtake.Turret;
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
 
@@ -31,7 +30,7 @@ import org.psilynx.psikit.core.Logger;
  *   Y   manual shot (hold): turns the flywheel on and fires for as long as Y is held, starting once the
  *       flywheel is at speed and the turret is on target (Outtake.manualTurretToleranceDeg). Ignores the ball
  *       count and the zone. Letting go stops it
- *   D-pad down   switch the target Cell (the one that's open): close (y < 72) or far. Starts on close
+ *   D-pad down   switch the target Cell (the one that's open): audience-side or rear. Starts on close
  * Gamepad 2 (offsets for when shots land a bit off)
  *   Y                    switch the target Cell, same as gamepad 1 D-pad down
  *   D-pad up / down      hood offset
@@ -47,16 +46,13 @@ public class OuttakeControl implements Control {
 
     //---------------- Tunable (Panels) ----------------
     // How much one press on gamepad 2 changes each offset
-    public static double rpmOffsetStep = 25;
+    public static double rpmOffsetStep = 10;
     public static double hoodOffsetStep = 0.01;
     public static double turretOffsetStepDeg = 1;
-    // Turret offset at the start of TeleOp and after clearing offsets
-    public static double turretOffsetStartDeg = 5;
 
     //---------------- Software ----------------
     private final Outtake outtake;
     private final Shooter shooter;
-    private final Turret turret;
     private final Spinner spinner;       // for the ball count
     private final TurretAim turretAim;
     private boolean autoShoot = false;    // X
@@ -64,7 +60,7 @@ public class OuttakeControl implements Control {
 
     private double rpmOffset = 0;
     private double hoodOffset = 0;
-    private double turretOffsetDeg = turretOffsetStartDeg; // positive = counterclockwise (left)
+    private double turretOffsetDeg = 0; // positive = counterclockwise (left)
 
     private final List<Supplier<Boolean>> suppliers;
     private final List<Consumer<Boolean>> consumers;
@@ -73,7 +69,6 @@ public class OuttakeControl implements Control {
     public OuttakeControl(Outtake outtake, Spinner spinner, Gamepad gp1, Gamepad gp2){
         this.outtake = outtake;
         this.shooter = outtake.shooter;
-        this.turret = outtake.turret;
         this.spinner = spinner;
         this.turretAim = outtake.getAim();
 
@@ -134,7 +129,7 @@ public class OuttakeControl implements Control {
     public void clearOffsets() {
         rpmOffset = 0;
         hoodOffset = 0;
-        turretOffsetDeg = turretOffsetStartDeg;
+        turretOffsetDeg = 0;
     }
 
     //---------------- Methods ----------------
@@ -159,20 +154,15 @@ public class OuttakeControl implements Control {
         if (turretAim.getCell() != targetCell) return "waiting: on the " + turretAim.getCell() + " half, target is " + targetCell;
         if (!turretAim.isInZone()) return "waiting: not in zone";
         if (!outtake.isAtShotSpeed()) return "waiting: flywheel speed";
+        if (!outtake.isMovingSlowEnoughToAutoShoot()) {
+            return String.format("waiting: robot too fast (%.0f > %.0f in/s)",
+                    outtake.getRobotSpeed(), Outtake.autoShootMaxSpeedInPerSec);
+        }
+        if (!outtake.isTurningSlowEnoughToAutoShoot()) {
+            return String.format("waiting: turning too fast (%.0f > %.0f deg/s)",
+                    outtake.getRobotTurnRateDeg(), Outtake.autoShootMaxTurnDegPerSec);
+        }
         return "waiting: turret";
-    }
-
-    private String manualShotStatus() {
-        if (outtake.isManualFiring()) return "FIRING";
-        if (!manualHeld) return "off";
-        if (!outtake.isAtShotSpeed()) return "waiting: flywheel speed";
-        return "waiting: turret";
-    }
-
-    private static String lightName(int ballCount) {
-        if (ballCount <= 0) return "off";
-        if (ballCount >= 4) return "green";
-        return "orange";
     }
 
     //---------------- Interface Methods ----------------
@@ -185,31 +175,9 @@ public class OuttakeControl implements Control {
 
     @Override
     public void addTelemetry(Telemetry telemetry) {
-        telemetry.addData("Update Count", shooter.getUpdateCount());
-        telemetry.addData("Use PID", shooter.getUseFlywheel());
-        telemetry.addData("P / F", Shooter.p + " / " + Shooter.f);
-        telemetry.addData("Target / Power", shooter.getTargetRPM() + " / " + shooter.getCurrentPower());
         telemetry.addData("Distance (in)", "%.1f", turretAim.getRealDistance()); // Turret pivot to the real Cell, inches.
-        // While moving, the tables use the distance to the led aim point instead
-        if (turretAim.isLeading()) {
-            telemetry.addData("Lead", "%.2f s, aim moved %.1f in, table distance %.1f in",
-                    turretAim.getFlightTime(), turretAim.getLeadOffset(), turretAim.getDistance());
-        } else {
-            telemetry.addData("Lead", TurretAim.leadEnabled ? "stopped" : "off (Panels)");
-        }
-        telemetry.addData("Flywheel", outtake.isFlywheelEnabled()
-                ? (outtake.isAtShotSpeed() ? "READY" : "spinning up") : "off");
-        telemetry.addData("Lights", "%s (%d balls)", lightName(spinner.getBallCount()), spinner.getBallCount());
         telemetry.addData("Target Cell", outtake.getTargetCell());
         telemetry.addData("Auto Shoot", autoShootStatus());
-        telemetry.addData("Manual Shot (Y)", manualShotStatus());
-        telemetry.addData("Aim", "%s Cell, %.1f in, in zone: %b",
-                turretAim.getCell(), turretAim.getRealDistance(), turretAim.isInZone());
-        telemetry.addData("RPM target / current", "%.0f / %.0f", shooter.getTargetRPM(), shooter.getCurrentRPM());
-        telemetry.addData("Hood Pos", "%.3f", shooter.getHoodPos());
-        telemetry.addData("Turret", "%.1f deg from front, pos %.3f, real %s",
-                Math.toDegrees(turretAim.getTurretAngle()), turret.getTurretPos(),
-                turret.isEncoderOk() ? String.format("%.3f", turret.getRealTurretPos()) : "no encoder");
         telemetry.addData("Offsets RPM / hood / turret", "%+.0f / %+.3f / %+.1f deg",
                 rpmOffset, hoodOffset, turretOffsetDeg);
         Logger.recordOutput("Shooter Target RPM", shooter.getTargetRPM());

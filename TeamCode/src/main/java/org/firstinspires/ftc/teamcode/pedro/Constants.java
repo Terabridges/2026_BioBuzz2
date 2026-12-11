@@ -27,6 +27,9 @@ public class Constants {
         c.backLeftDirection.set(DcMotorSimple.Direction.FORWARD);
         c.backRightDirection.set(DcMotorSimple.Direction.REVERSE);
         c.manualBrakeMode.set(false);
+        // Skip motor writes that change power by less than this (Pedro's default 0.01). Each write is a
+        // ~1-2 ms hub command; 2% power is too small for drivers to feel.
+        c.powerThreshold.set(0.02);
     });
 
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {

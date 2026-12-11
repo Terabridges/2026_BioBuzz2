@@ -30,6 +30,7 @@ public final class AutoMenu {
     private ParkSpot adjustedParkSpot;
     private boolean confirmed;
     private boolean routineConfirmed;
+    private boolean hiveDetectionEnabled;
 
     public AutoMenu(List<AutoCatalog.Entry> entries) {
         if (entries.isEmpty()) throw new IllegalArgumentException("Auto menu needs at least one routine");
@@ -45,8 +46,10 @@ public final class AutoMenu {
         sideCursor = 0;
         alliance = null;
         side = null;
+        // Hive detection (HuskyLens) starts ON (it was off by default for part of 2026-12-10); Y turns it off
+        hiveDetectionEnabled = true;
         selected = entries.get(0);
-        selectedConfig = selected.config;
+        selectedConfig = selected.config.withHiveDetectionEnabled(hiveDetectionEnabled);
         adjustedHiveWaitSeconds = null;
         adjustedPartnerWaitSeconds = null;
         adjustedParkSpot = null;
@@ -58,6 +61,7 @@ public final class AutoMenu {
     public AutoConfig selectedConfig() { return selectedConfig; }
     public boolean isConfirmed() { return confirmed; }
     public boolean isRoutineConfirmed() { return routineConfirmed; }
+    public boolean isHiveDetectionEnabled() { return hiveDetectionEnabled; }
     public int cursor() { return cursor; }
 
     public String selectionLabel() {
@@ -88,6 +92,11 @@ public final class AutoMenu {
         int nextCursor = Math.floorMod(cursor + direction, options().size());
         if (nextCursor != cursor) routineConfirmed = false;
         cursor = nextCursor;
+    }
+
+    public void toggleHiveDetection() {
+        hiveDetectionEnabled = !hiveDetectionEnabled;
+        selectedConfig = selectedConfig.withHiveDetectionEnabled(hiveDetectionEnabled);
     }
 
     public void adjustWait(int direction) {
@@ -133,6 +142,7 @@ public final class AutoMenu {
                 selectedConfig = selectedConfig.withPartnerWaitSeconds(adjustedPartnerWaitSeconds);
             }
             if (adjustedParkSpot != null) selectedConfig = selectedConfig.withParkSpot(adjustedParkSpot);
+            selectedConfig = selectedConfig.withHiveDetectionEnabled(hiveDetectionEnabled);
             confirmed = true;
             routineConfirmed = true;
         }
