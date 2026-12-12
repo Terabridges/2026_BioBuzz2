@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmodes.tests;
 
 import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -20,6 +21,7 @@ import java.util.List;
  */
 @Configurable
 @PsiKitAutoLog(rlogPort = 5802)
+@Disabled
 @TeleOp(name = "TurretServoAssemblyAligner", group = "Test")
 public class TurretServoAssemblyAligner extends OpMode {
 

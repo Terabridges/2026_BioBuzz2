@@ -109,10 +109,17 @@ public final class TwoTipPaths {
         return FieldPoses.forAlliance(new Pose(GARDEN_HIVE_CHECK_X, y, TwoTip.REAR_FLOWER_LINEUP.heading()), alliance);
     }
 
-    /** Opposite-side Garden shot after a seen tip: the rear Flower line-up, 4 in. closer to that Cell. */
+    // How much closer to the opposite-side Cell than the rear Flower line-up the opposite-side Garden shot is,
+    // inches (negative = farther). 4 until 2026-12-12, then backed up 5 in. (too close to the Hive).
+    private static final double GARDEN_OPPOSITE_SHOT_TOWARD_CELL_INCHES = 4 - 5;
+
+    /**
+     * Opposite-side Garden shot after a seen tip: the rear Flower line-up moved
+     * GARDEN_OPPOSITE_SHOT_TOWARD_CELL_INCHES along the line to that Cell (now 1 in. away from it).
+     */
     public static Pose gardenOppositeShotPose(Alliance alliance, StartSide startSide) {
         return closerToCell(FieldPoses.forAlliance(TwoTip.REAR_FLOWER_LINEUP, alliance),
-                alliance, startSide.opposite(), 4);
+                alliance, startSide.opposite(), GARDEN_OPPOSITE_SHOT_TOWARD_CELL_INCHES);
     }
 
     /** Check spot to the opposite-side shot: out along the side first, then across, clear of the Hive frame. */

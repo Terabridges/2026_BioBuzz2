@@ -20,6 +20,7 @@ import static org.firstinspires.ftc.teamcode.opmodes.tests.TurretServoAssemblyAl
 
 import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -36,6 +37,7 @@ import org.psilynx.psikit.ftc.autolog.PsiKitAutoLog;
  */
 @Configurable
 @PsiKitAutoLog(rlogPort = 5802)
+@Disabled
 @TeleOp(name = "TurretServoVerifier", group = "Test")
 public class TurretServoVerifier extends OpMode {
 

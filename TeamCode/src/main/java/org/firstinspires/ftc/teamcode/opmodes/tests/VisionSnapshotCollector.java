@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmodes.tests;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
@@ -15,6 +16,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Stationary dataset collection; only this OpMode connects to download_snapshots.py. */
+@Disabled
 @TeleOp(name = "Vision Snapshot Collector", group = "Tests")
 public class VisionSnapshotCollector extends OpMode {
     private static final String LAPTOP_IP = "192.168.43.9";

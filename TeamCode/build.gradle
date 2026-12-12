@@ -69,6 +69,11 @@ tasks.register('pushRobotConfigXml') {
             if (!sourceFile.isFile()) {
                 throw new GradleException("Robot configuration XML not found: ${sourceFile}")
             }
+
+
+
+
+
             execOps.exec {
                 commandLine adb.absolutePath, '-s', robotSerial, 'push', sourceFile.absolutePath, '/sdcard/FIRST/'
             }

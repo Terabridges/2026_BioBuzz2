@@ -38,8 +38,8 @@ public class Shooter implements Subsystem {
     private double lastWrittenPow = Double.NaN;
     private double hoodPos = hoodStart;
     private boolean hoodChanged = false;
-    private final double hoodMin = 0.39;
-    private final double hoodMax = 0.82;
+    public static final double hoodMin = 0.39; // also used by Hood Limit Test
+    public static final double hoodMax = 0.82;
     public static double hoodStep = 0.02;
 
     public static double shootRPM = 2000;

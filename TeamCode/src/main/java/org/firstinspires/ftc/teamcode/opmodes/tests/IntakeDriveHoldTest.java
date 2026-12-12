@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.opmodes.tests;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
@@ -23,6 +24,7 @@ import java.util.Arrays;
 import java.util.List;
 
 @PsiKitAutoLog(rlogPort = 5802)
+@Disabled
 @TeleOp(name = "Intake Drive Hold Test", group = "Tests")
 public class IntakeDriveHoldTest extends OpMode {
     Follower follower;

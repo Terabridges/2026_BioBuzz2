@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmodes.tests;
 
 import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.PwmControl;
@@ -18,10 +19,11 @@ import org.firstinspires.ftc.teamcode.subsystems.outtake.Turret;
  * subsystems, so the positions found here can be copied straight into the min/max constants.
  */
 @Configurable
+@Disabled
 @TeleOp(name = "ServoLimitFinder", group = "Test")
 public class ServoLimitFinder extends OpMode {
 
-    private Robot robot = new Robot(hardwareMap, telemetry);
+    private Robot robot; // made in init(): hardwareMap is null until then
 
     public static double position = 0.5;
     public static double step = 0.01;
@@ -59,6 +61,7 @@ public class ServoLimitFinder extends OpMode {
 
     @Override
     public void init() {
+        robot = new Robot(hardwareMap, telemetry); // only used for the ramp / turret right-servo offsets
         mechanisms = new Mechanism[]{
                 single("hood"),
                 single("blocker"),

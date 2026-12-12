@@ -4,6 +4,7 @@ import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
 
@@ -24,6 +25,7 @@ import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
  * Nothing moves during Init. At Start the ramp goes up, the same as Ramp.init().
  */
 @Configurable
+@Disabled
 @TeleOp(name = "Ramp Test", group = "Test")
 public class RampTest extends OpMode {
 

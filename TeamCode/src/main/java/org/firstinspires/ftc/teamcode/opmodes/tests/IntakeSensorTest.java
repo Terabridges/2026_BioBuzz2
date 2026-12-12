@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.opmodes.tests;
 import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -24,6 +25,7 @@ import org.firstinspires.ftc.teamcode.utility.intakeUtility.RealTimeBallFilter;
  *
  * Doesn't change any robot code: it reads Spinner's own methods, plus the same DigitalChannels directly.
  */
+@Disabled
 @TeleOp(name = "Intake Sensor Test", group = "Test")
 public class IntakeSensorTest extends OpMode {
 

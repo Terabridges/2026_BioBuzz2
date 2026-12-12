@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.opmodes.tests;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import org.firstinspires.ftc.teamcode.control.drive.DriveControl;
@@ -10,6 +11,7 @@ import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
 
 /** The same drive pipeline as MainTeleOp, with no mechanisms/vision or auto handoff. */
+@Disabled
 @TeleOp(name = "Drive Comparison Test", group = "Tests")
 public class DriveComparisonTest extends OpMode {
     private DriveManager drive;

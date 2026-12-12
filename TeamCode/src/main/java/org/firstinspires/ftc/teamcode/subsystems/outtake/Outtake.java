@@ -48,15 +48,23 @@ public class Outtake implements Subsystem {
     // Extra turret angle on blue only, degrees, positive = counterclockwise (left), like the D-pad trim.
     // -3 = 3 deg right, added 2026-12-09 because blue shots went left (red looked fine). A stopgap: the
     // cause (blue pose/heading, or the real Hive vs the CAD Cells) isn't known yet. Applies to TeleOp and autos.
-    public static double blueTurretOffsetDeg = -3;
+    // Set to 0 on 2026-12-12 (the innate offset went to +4 for both alliances, later back to 0).
+    public static double blueTurretOffsetDeg = 0;
     // Permanent extra turret angle on both alliances, degrees, positive = counterclockwise (left), like the
     // D-pad trim. Unlike the D-pad trim, gamepad 2 B (clear offsets) and OpMode start don't reset it; change it
-    // in Panels or here. Added 2026-12-10 (tried +6, set back to 0). Applies to TeleOp and autos, on top of the blue
-    // offset (blue total = innate + blueTurretOffsetDeg).
+    // in Panels or here. Added 2026-12-10 (tried +6, set back to 0; +4 on 2026-12-12, then +2, then back to 0 the
+    // same day: shots after the auto preload still went slightly left at +2). Applies to TeleOp and autos, on top of
+    // the blue offset (blue total = innate + blueTurretOffsetDeg).
     public static double innateTurretOffset = 0;
     // Extra turret angle for the auto preload shot only, degrees, positive = counterclockwise (left). On from
     // ShootAction.preload's start to its end (setPreloadAimOffset), on top of the other offsets. Added 2026-12-10.
-    public static double autoPreloadTurretOffsetDeg = 4.5; // 6 until 2026-12-10
+    // 6, then 4.5 on 2026-12-10; on 2026-12-12 2, then 4, then 6 as the innate offset went +4, +2, 0, keeping the
+    // preload's total at +6 (it looked right there)
+    public static double autoPreloadTurretOffsetDeg = 6;
+    // Flywheel RPM added while the preload aim offset is on (setPreloadAimOffset: the auto preload, plus Three
+    // Tip's start-side shots), on top of the shot table and the D-pad RPM trim. Negative = slower. Added
+    // 2026-12-12 (briefly applied to every auto shot).
+    public static double autoPreloadRpmOffset = -10;
     // TeleOp turret speed (servo units/s; 1.0 = 480 deg/s, the normal speed) while the robot is inside
     // TurretAim.cellSwitchBand (6 in. either side of the center line) and until the swing after a Cell switch
     // finishes. The switch itself happens as the robot leaves the band, so the band alone wouldn't slow the
@@ -268,7 +276,8 @@ public class Outtake implements Subsystem {
         double rpm = shooterData.getRPMVal(distance);
         double hood = shooterData.getAngleVal(distance);
         boolean valid = rpm != shooterData.INVALID && hood != shooterData.INVALID;
-        shooter.setTargetRPM(flywheelEnabled && valid ? Math.max(0, rpm + rpmOffset) : 0);
+        double preloadRpm = preloadAimOffset ? autoPreloadRpmOffset : 0;
+        shooter.setTargetRPM(flywheelEnabled && valid ? Math.max(0, rpm + rpmOffset + preloadRpm) : 0);
         shooter.updateShotSpeedReadiness(rpmTolerance);
         if (flywheelEnabled && valid) {
             double wantedHood = hood + hoodOffset;
@@ -381,6 +390,7 @@ public class Outtake implements Subsystem {
         Logger.recordOutput("Aim/AllianceOffsetDeg", allianceTurretOffsetDeg());
         Logger.recordOutput("Aim/InnateOffsetDeg", innateTurretOffset);
         Logger.recordOutput("Aim/PreloadOffsetDeg", preloadTurretOffsetDeg());
+        Logger.recordOutput("Shooter/PreloadRpmOffset", preloadAimOffset ? autoPreloadRpmOffset : 0);
         Logger.recordOutput("Aim/CellSwitchSlow", !autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand()));
         turret.logPsiKitData();
     }

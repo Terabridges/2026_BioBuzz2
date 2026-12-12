@@ -4,6 +4,7 @@ import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
 
@@ -22,6 +23,7 @@ import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
  * Nothing moves during Init. At Start the blocker goes to the blocking position.
  */
 @Configurable
+@Disabled
 @TeleOp(name = "Blocker Test", group = "Test")
 public class BlockerTest extends OpMode {
 

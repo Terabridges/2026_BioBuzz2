@@ -4,6 +4,7 @@ import android.util.AtomicFile;
 import com.pedropathing.math.Pose;
 import com.qualcomm.hardware.dfrobot.HuskyLens;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -29,6 +30,7 @@ import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
 import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 
 /** Drives with Pedro localization and records stationary samples of learned BIOBUZZ Hive tags. */
+@Disabled
 @TeleOp(name = "HuskyLens Range Test", group = "Tests")
 public final class HuskyLensRangeTest extends OpMode {
     private static final long READ_INTERVAL_NS = 100_000_000L;

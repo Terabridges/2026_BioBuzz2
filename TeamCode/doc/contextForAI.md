@@ -234,15 +234,18 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   while the robot is within `TurretAim.cellSwitchBand` (±6 in.) of the center line, and until the swing after
   a Cell switch is within 2° of its target (the switch happens as the robot leaves the band). Added 2026-12-09:
   the full-speed swing snapped. Autos keep full speed. rlog `Aim/CellSwitchSlow`. Untried.
-  **Blue turret offset:** `Outtake.blueTurretOffsetDeg` (−3 = 3° right, Panels; TeleOp and autos, on top of the
+  **Blue turret offset:** `Outtake.blueTurretOffsetDeg` (**0** since 2026-12-12; was −3 = 3° right; Panels; TeleOp and autos, on top of the
   D-pad trim; rlog `Aim/AllianceOffsetDeg`). Added 2026-12-09 because blue shots went left while red looked
   fine. A stopgap: the mirror matches the CAD Cells, so the cause is more likely the blue pose/heading or the real
   Hive position. Check a blue rlog against a known robot position before trusting or growing it.
-  **Innate turret offset:** `Outtake.innateTurretOffset` (0; positive = left, degrees, Panels; both alliances, TeleOp
+  **Preload RPM offset:** `Outtake.autoPreloadRpmOffset` (**−10**, Panels; added 2026-12-12) is added to the target
+  RPM while the preload aim offset is on (the auto preload, plus Three Tip's start-side shots), on top of the table
+  and D-pad RPM trim. Other auto shots and TeleOp are unaffected. rlog `Shooter/PreloadRpmOffset`.
+  **Innate turret offset:** `Outtake.innateTurretOffset` (**0**; on 2026-12-12 it went +4, +2, then back to 0 because auto shots after the preload still went slightly left at +2; positive = left, degrees, Panels; both alliances, TeleOp
   and autos; rlog `Aim/InnateOffsetDeg`). Added 2026-12-10 as a permanent trim (tried +6, set back to 0): gamepad 2 B (`clearOffsets`) and
   OpMode start reset only the D-pad trim, never this. Total turret offset = D-pad trim + innate + blue offset
   (+ preload offset during the auto preload).
-  **Auto preload offset:** `Outtake.autoPreloadTurretOffsetDeg` (+4.5 = 4.5° left, Panels; 6 earlier on 2026-12-10), added 2026-12-10. On only
+  **Auto preload offset:** `Outtake.autoPreloadTurretOffsetDeg` (**+6**: on 2026-12-12 it was moved opposite the innate offset (+2, +4, +6 as innate went +4, +2, 0) so the preload's total stays +6; was +6, then +4.5, briefly 0 on 2026-12-10; positive = left, Panels), added 2026-12-10. On only
   while `ShootAction.preload` runs (start to finish, incl. its 0.5 s delay; Two Tip, Two Tip Plus, Three Tip,
   Shoot Preload), via `Outtake.setPreloadAimOffset`. rlog `Aim/PreloadOffsetDeg`.
   **The team thinks the real field is a 180° rotation.** The TeleOp mirror still gives the same result: both
@@ -528,6 +531,16 @@ code, and ask before assigning empty buttons.
   the route becomes a curve out to an entry point level with the park spot (~32 in. from the wall) and a
   straight slide in at the park heading (`Paths.path(curve, line)`). Starting past the partner's far end, the
   curve first swings out at that end, pushed farther out until it clears.
+  **Every route must also clear the nominal Hive frame by `HIVE_FRAME_CLEARANCE_INCHES` (4)** (added 2026-12-12:
+  Blue Two Tip Plus parks to Top hit the frame corner in both 09:33/09:36 rlogs, ~(106, 44.5), at 35–43 in/s and
+  ~130°/s turning, with only 0.6 in. planned / 1.2 in. odometry clearance, so the real frame reaches past the
+  nominal box). The planner tries, in order: direct route turning over the whole curve, then turning by half its
+  length; then the swing with the entry lead control point at 8 in. (arrive level), 4 in., or none, each with
+  the full then half turn (`Plan.turnEnd`, passed to Pedro's `linear(start, end, endT)`); the first that clears
+  the partner and the frame wins, else the roomiest (`Plan.clear` false). The footprint sweep models Pedro's
+  heading by distance along the curve. That shot spot now gets no lead + half turn, 5.4 in. from the nominal
+  frame (untried on the robot). Still tight (1–3 in.): parks that cross the field via (36, 60) to the far end of
+  the zone (red Top / blue Bottom from the audience half), and from the Garden check spot.
 - Selection: alliance → start side (`AUDIENCE` / `REAR`) → routine. `AutoConfig` holds the start pose; every
   entry needs its own pose (no automatic mirroring).
 - **Registered:** **Two Tip** (red, audience side): shoot preload → Garden collect → cross field → shoot →
@@ -554,7 +567,7 @@ code, and ask before assigning empty buttons.
   side wall** (`ThreeTipPaths.gardenExtraTowardSideWallInches`): late in Three Tip the robot stopped at odometry
   x 8.2-8.8 vs Two Tip Plus's 6.4-6.7 and got 2 of 3 Garden balls (missed the corner one). Cause not certain:
   odometry drift after ~11 s of driving, or reaching the audience wall before the side wall.
-  **Start-side shots use the preload aim offset** (4.5°, `Outtake.autoPreloadTurretOffsetDeg`; 2026-12-10): the
+  **Start-side shots use the preload aim offset** (6° since 2026-12-12, `Outtake.autoPreloadTurretOffsetDeg`; 2026-12-10): the
   tags-seen Side Flower shot and the Garden shot, via `ShootAction.afterPath(…, preloadAim)`. The timed-out
   opposite-side shot doesn't. Two Tip Plus's start-side shot still has no offset. The old
   `SIDE_FLOWER_TO_SHOOT` (40, 17, facing the side wall) is now used only by the Garden-first route.
@@ -579,7 +592,8 @@ code, and ask before assigning empty buttons.
   check spot (~33, 43.4) mirrored onto the checked Cell, so ~(33, 98.1) for the rear Cell, 27.5 in. from its aim
   point, looking across from the side wall. The side is picked in the Red frame and then rotated for Blue (a
   same-day version picked it in the field frame, which put Blue's spot by its start-side Cell). Seen = drive to the old shot spot (`gardenOppositeShotPose`: rear
-  Flower line-up 4 in. toward the Cell) and shoot there; not seen = straight line back to the start-side shot.
+  Flower line-up moved along the line to the Cell: 4 in. toward it until 2026-12-12, now 1 in. away, backed up 5 in.
+  because it was too close to the Hive) and shoot there; not seen = straight line back to the start-side shot.
   Why: 12-10 18:26 and 18:41 rlogs, Hive tipped, zero rear-Cell tags in 3.5 s at the old spot behind the Cell
   (~48.5, 113, turret on target), but ID 8 seen from beside the Hive (26, 77); the 12-06 range test read 100% at
   (31.9, 44.6), next to the side check spot. A 5 in. creep tried at 18:41 barely moved (hold steps too small) and
@@ -631,6 +645,9 @@ code, and ask before assigning empty buttons.
 
 ## 11. Test and calibration OpModes (`opmodes/tests`)
 
+Since 2026-12-12 every TeleOp except MainTeleOp, Turret Center Check and Hood Limit Test is `@Disabled` (hidden on the Driver
+Station). To use one again, delete its `@Disabled` line and redeploy.
+
 | Driver Station name | Purpose |
 | --- | --- |
 | Shot Data Collector | Build `ShooterData`: tune RPM/hood per distance, RB fires one ball, Y saves a row (telemetry paste lines + `/sdcard/FIRST/shotData/shotData_<time>.csv` with pose), gamepad 2 LB deletes the last. B switches alliance, X locks/tracks the turret; no slow mode. RT loads with the transfer at `loadTransferPower` 0.45. Its own start pose is (7.58, 8.19, 90°), without the wall gap |
@@ -639,6 +656,8 @@ code, and ask before assigning empty buttons.
 | ShooterTunerPIDF | Tune flywheel PIDF in Panels |
 | Flywheel Raw Encoder Test / Flywheel Encoder Diagnostic | Check the flywheel encoder (RB jogs at 0.15) |
 | Turret Encoder Finder | Read all 4 analog ports on every hub (no config needed), show now/min/max, flag a port swinging > 0.3 V. A sweeps the turret, left stick moves it, B centers, Y resets |
+| Turret Center Check | Check where the turret physically points at 0.5. Goes to 0.5 at Start; B back to 0.5 (offset cleared); gp1 D-pad left/right ±1 deg (left = CCW, like Main TeleOp). No aim/shot offsets (right servo keeps its -0.008 pair offset). Telemetry: offset, commanded pos, raw turret_left_analog volts |
+| Hood Limit Test | gp1 A = hood to `Shooter.hoodMin`, Y = `Shooter.hoodMax`; D-pad up/down offset by `OuttakeControl.hoodOffsetStep` (like MainTeleOp's hood trim, but not held inside min/max, only 0-1); B = middle of min and max; X clears the offset. Direct servo writes, flywheel untouched. Telemetry: which limit, offset, commanded pos, min/max |
 | TurretServoAssemblyAligner / TurretServoVerifier | Mesh the paired turret servos (old device names, see Turret) |
 | Intake Sensor Test | Raw beam states, change counters, ports, raw vs filtered ball count; RT/LT run the intake |
 | Blocker Test / Ramp Test | Find blocker / ramp positions live in Panels; copy results into `Transfer` / `Ramp` |

@@ -5,6 +5,7 @@ import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -55,6 +56,7 @@ import java.util.Locale;
  * <p>Gamepad 2: LB deletes the last saved row (on its own controller so it can't be hit by accident).
  */
 @Configurable
+@Disabled
 @TeleOp(name = "Shot Data Collector", group = "Test")
 public class ShotDataCollector extends OpMode {
 

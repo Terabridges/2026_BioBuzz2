@@ -18,8 +18,8 @@ import org.firstinspires.ftc.teamcode.config.RobotGeometry;
  * At BOTTOM or TOP the rest of the zone is treated as holding a partner robot. When the
  * direct route would hit it (we start on its side of the zone), the route curves out past
  * the partner to an entry point level with our spot, then slides straight in toward the
- * wall already facing the park heading. Planning is done in the Red frame; Blue rotates
- * in and out of it.
+ * wall already facing the park heading. Every route must also stay clear of the Hive frame.
+ * Planning is done in the Red frame; Blue rotates in and out of it.
  */
 public final class ParkPaths {
     /**
@@ -33,20 +33,44 @@ public final class ParkPaths {
     public static final double PARTNER_GAP_INCHES = 2.0;
     /** Minimum clearance from the partner while driving (must stay below the gap). */
     public static final double PARTNER_CLEARANCE_INCHES = 1.0;
+    /**
+     * Minimum clearance from the nominal Hive frame (FieldLandmarks, 49.46 x 38.95 in.) while driving.
+     * 2026-12-12 Blue Two Tip Plus rlogs (09:33, 09:36): the park to Top hit the frame corner both runs
+     * at ~35-43 in/s while turning ~130 deg/s, with only 1.2-1.3 in. of nominal clearance by odometry
+     * (0.6 in. planned), so the real frame reaches past the nominal box.
+     */
+    public static final double HIVE_FRAME_CLEARANCE_INCHES = 4.0;
     /** Extra room past the partner's corner at the entry point. */
     private static final double ENTRY_MARGIN_INCHES = 2.0;
-    /** How far past the entry point the curve's last control point sits, to arrive level. */
-    private static final double ENTRY_LEAD_INCHES = 8.0;
+    /**
+     * How far past the entry point the curve's second-to-last control point sits, tried in this order.
+     * 8 arrives level with the slide; shorter leads keep the curve (and the turning robot) farther from
+     * the Hive frame. 0 = no lead point: the curve comes straight at the entry point.
+     */
+    private static final double[] ENTRY_LEADS_INCHES = {8.0, 4.0, 0.0};
+    /**
+     * Path completion (by distance) at which the robot reaches the park heading, tried in this order.
+     * 1 turns over the whole first curve; 0.5 finishes the turn halfway, before the tight spots near
+     * the Hive frame (a rotating robot sweeps its half-diagonal, ~11.2 in.).
+     */
+    private static final double[] TURN_ENDS = {1.0, 0.5};
     private static final double SWING_STEP_INCHES = 2.0;
     private static final int SWING_ATTEMPTS = 15;
     private static final int COLLISION_SAMPLES = 200;
 
     private static final Pose RED_SIDE_FLOWER_CLEARANCE = new Pose(36, 60);
+    /** Nominal Hive frame {minX, minY, maxX, maxY}; the same in the Red and Blue frames. */
+    private static final double[] HIVE_FRAME = {
+            FieldLandmarks.FIELD_CENTER_INCHES - FieldLandmarks.HIVE_FRAME_WIDTH_INCHES / 2,
+            FieldLandmarks.FIELD_CENTER_INCHES - FieldLandmarks.HIVE_FRAME_DEPTH_INCHES / 2,
+            FieldLandmarks.FIELD_CENTER_INCHES + FieldLandmarks.HIVE_FRAME_WIDTH_INCHES / 2,
+            FieldLandmarks.FIELD_CENTER_INCHES + FieldLandmarks.HIVE_FRAME_DEPTH_INCHES / 2};
 
     /**
      * A planned park route. The curve turns the robot from its start heading to the park
-     * heading. If {@link #slides}, the curve ends at an entry point and a straight slide at
-     * the park heading finishes the route; otherwise the curve ends at the park pose.
+     * heading, finishing at {@link #turnEnd} of the curve's length. If {@link #slides}, the curve
+     * ends at an entry point and a straight slide at the park heading finishes the route;
+     * otherwise the curve ends at the park pose.
      */
     public static final class Plan {
         /** Bezier points: start, control points, then the park pose or the entry point. */
@@ -55,28 +79,51 @@ public final class ParkPaths {
         public final boolean slides;
         /** Partner box {minX, minY, maxX, maxY} in field inches, or null at MIDDLE. */
         public final double[] partner;
-        /** False if no tried route cleared the partner (the widest one is used). */
+        /** Fraction of the curve's length (0-1] at which the turn to the park heading is done. */
+        public final double turnEnd;
+        /**
+         * False if no tried route cleared both the partner and the Hive frame (then the best one
+         * is used: one that clears the partner if any does, with the most room).
+         */
         public final boolean clear;
 
-        Plan(List<Pose> curve, Pose park, boolean slides, double[] partner, boolean clear) {
+        Plan(List<Pose> curve, Pose park, boolean slides, double[] partner, double turnEnd, boolean clear) {
             this.curve = Collections.unmodifiableList(curve);
             this.park = park;
             this.slides = slides;
             this.partner = partner;
+            this.turnEnd = turnEnd;
             this.clear = clear;
         }
 
         public Pose start() { return curve.get(0); }
 
-        /** Robot center and heading {x, y, heading} along the whole route, for checks and plots. */
+        /**
+         * Robot center and heading {x, y, heading} along the whole route, for checks and plots.
+         * The heading follows Pedro's linear interpolation, which goes by distance along the
+         * curve: with {@link #turnEnd} below 1 (a piecewise heading), the turn runs over the
+         * curve parameter up to where that fraction of the length is reached.
+         */
         public List<double[]> sample(int perPiece) {
+            double[][] points = new double[perPiece + 1][];
+            double[] length = new double[perPiece + 1];
+            for (int i = 0; i <= perPiece; i++) {
+                points[i] = bezier(curve, (double) i / perPiece);
+                if (i > 0) {
+                    length[i] = length[i - 1] + Math.hypot(points[i][0] - points[i - 1][0],
+                            points[i][1] - points[i - 1][1]);
+                }
+            }
+            double total = length[perPiece];
+            double turnEndT = turnEnd >= 1 ? 1 : parameterAtLength(length, total * turnEnd);
+
             List<double[]> out = new ArrayList<>();
             double startHeading = start().heading();
             double turn = angleError(startHeading, park.heading());
             for (int i = 0; i <= perPiece; i++) {
                 double t = (double) i / perPiece;
-                double[] p = bezier(curve, t);
-                out.add(new double[] {p[0], p[1], startHeading + turn * t});
+                double turned = t >= turnEndT ? 1 : completionAt(length, t / turnEndT);
+                out.add(new double[] {points[i][0], points[i][1], startHeading + turn * turned});
             }
             if (slides) {
                 Pose entry = curve.get(curve.size() - 1);
@@ -104,6 +151,11 @@ public final class ParkPaths {
         return new Pose(center.x(), y, center.heading());
     }
 
+    /**
+     * Tries the direct route, then (at BOTTOM/TOP) the swing around the partner with shorter entry
+     * leads, each turning over the whole curve and then finishing the turn halfway. Uses the first
+     * that clears the partner and the Hive frame.
+     */
     public static Plan plan(Pose start, Alliance alliance, ParkSpot spot) {
         // Blue is a 180° rotation of Red, so a field-direction spot swaps ends in the Red frame.
         ParkSpot redSpot = alliance == Alliance.RED ? spot : mirrored(spot);
@@ -116,12 +168,25 @@ public final class ParkPaths {
         // Approach from infield to give the side Flower room on the long crossing.
         if (crossesField(redStart)) direct.add(RED_SIDE_FLOWER_CLEARANCE);
         direct.add(park);
-        Plan redPlan = new Plan(direct, park, false, partner, true);
 
-        if (partner != null && hitsBox(redPlan, partner)) {
-            redPlan = swingAround(redStart, park, partner, redSpot);
+        Plan best = null;
+        for (double turnEnd : TURN_ENDS) {
+            Plan plan = new Plan(direct, park, false, partner, turnEnd, true);
+            if (clearsAll(plan)) return forAlliance(plan, alliance, start);
+            best = better(best, plan);
         }
-        return alliance == Alliance.RED ? redPlan : toBlue(redPlan, start);
+        if (partner != null) {
+            for (double lead : ENTRY_LEADS_INCHES) {
+                for (double turnEnd : TURN_ENDS) {
+                    Plan plan = swingAround(redStart, park, partner, redSpot, lead, turnEnd);
+                    if (clearsAll(plan)) return forAlliance(plan, alliance, start);
+                    best = better(best, plan);
+                }
+            }
+        }
+        Plan fallback = new Plan(new ArrayList<>(best.curve), best.park, best.slides, best.partner,
+                best.turnEnd, false);
+        return forAlliance(fallback, alliance, start);
     }
 
     public static void followFromCurrentPose(Follower follower, Alliance alliance, ParkSpot spot) {
@@ -133,8 +198,8 @@ public final class ParkPaths {
             return;
         }
         Path first = plan.curve.size() == 2
-                ? Paths.line(current, plan.curve.get(1)).linear(current, park)
-                : Paths.curve(plan.curve.toArray(new Pose[0])).linear(current, park);
+                ? Paths.line(current, plan.curve.get(1)).linear(current, park, plan.turnEnd)
+                : Paths.curve(plan.curve.toArray(new Pose[0])).linear(current, park, plan.turnEnd);
         if (!plan.slides) {
             follower.follow(first);
         } else {
@@ -151,10 +216,12 @@ public final class ParkPaths {
      * Curve out past the partner, then slide in beside it. The entry point is level with
      * the park pose and far enough out that the robot clears the partner at any heading.
      * Starting past the partner's far end (crossing the zone), the curve first swings out
-     * at that end, pushed farther out until the whole route clears. Starting on our side
-     * of the partner, the curve only lines up with the entry point.
+     * at that end, pushed farther out until it clears the partner. Starting on our side
+     * of the partner, the curve only lines up with the entry point. {@code lead} 0 leaves
+     * out the lead point (see ENTRY_LEADS_INCHES).
      */
-    private static Plan swingAround(Pose start, Pose park, double[] partner, ParkSpot redSpot) {
+    private static Plan swingAround(Pose start, Pose park, double[] partner, ParkSpot redSpot,
+                                    double lead, double turnEnd) {
         double approachEndY = redSpot == ParkSpot.BOTTOM ? partner[3] : partner[1];
         boolean pastPartner = redSpot == ParkSpot.BOTTOM ? start.y() > partner[1] : start.y() < partner[3];
         double halfDiagonal = Math.hypot(RobotGeometry.robotHalfWidth, RobotGeometry.robotHalfLength);
@@ -167,13 +234,13 @@ public final class ParkPaths {
             curve.add(start);
             if (crossesField(start)) curve.add(RED_SIDE_FLOWER_CLEARANCE);
             if (pastPartner) curve.add(new Pose(swingX, approachEndY));
-            curve.add(new Pose(entryX + ENTRY_LEAD_INCHES, park.y()));
+            if (lead > 0) curve.add(new Pose(entryX + lead, park.y()));
             curve.add(entry);
-            plan = new Plan(curve, park, true, partner, true);
-            if (!hitsBox(plan, partner)) return plan;
+            plan = new Plan(curve, park, true, partner, turnEnd, true);
+            if (clearance(plan, partner, PARTNER_CLEARANCE_INCHES) >= 0) return plan;
             swingX += SWING_STEP_INCHES;
         }
-        return new Plan(plan.curve, park, true, partner, false);
+        return plan;
     }
 
     /** Partner box in the Red frame: the rest of the zone past our robot, against the wall. */
@@ -195,6 +262,10 @@ public final class ParkPaths {
         return spot;
     }
 
+    private static Plan forAlliance(Plan red, Alliance alliance, Pose start) {
+        return alliance == Alliance.RED ? red : toBlue(red, start);
+    }
+
     private static Plan toBlue(Plan red, Pose blueStart) {
         List<Pose> curve = new ArrayList<>();
         curve.add(blueStart);
@@ -208,19 +279,42 @@ public final class ParkPaths {
                     size - red.partner[0], size - red.partner[1]};
         }
         return new Plan(curve, FieldPoses.rotateForOppositeAlliance(red.park), red.slides,
-                partner, red.clear);
+                partner, red.turnEnd, red.clear);
     }
 
     // ---------------- Geometry ----------------
 
-    /** Tests the robot footprint along the route against the box grown by the clearance. */
-    private static boolean hitsBox(Plan plan, double[] box) {
-        double[] grown = {box[0] - PARTNER_CLEARANCE_INCHES, box[1] - PARTNER_CLEARANCE_INCHES,
-                box[2] + PARTNER_CLEARANCE_INCHES, box[3] + PARTNER_CLEARANCE_INCHES};
+    private static boolean clearsAll(Plan plan) {
+        return clearance(plan, plan.partner, PARTNER_CLEARANCE_INCHES) >= 0
+                && clearance(plan, HIVE_FRAME, HIVE_FRAME_CLEARANCE_INCHES) >= 0;
+    }
+
+    /** Prefers a plan that clears the partner, then the one with the most room to spare. */
+    private static Plan better(Plan best, Plan candidate) {
+        if (best == null) return candidate;
+        boolean bestPartner = clearance(best, best.partner, PARTNER_CLEARANCE_INCHES) >= 0;
+        boolean candidatePartner = clearance(candidate, candidate.partner, PARTNER_CLEARANCE_INCHES) >= 0;
+        if (bestPartner != candidatePartner) return candidatePartner ? candidate : best;
+        return room(candidate) > room(best) ? candidate : best;
+    }
+
+    private static double room(Plan plan) {
+        return Math.min(clearance(plan, plan.partner, PARTNER_CLEARANCE_INCHES),
+                clearance(plan, HIVE_FRAME, HIVE_FRAME_CLEARANCE_INCHES));
+    }
+
+    /**
+     * Smallest separation between the robot footprint along the route and the box grown by
+     * {@code margin}: negative = overlap. A null box (no partner) is infinitely far.
+     */
+    private static double clearance(Plan plan, double[] box, double margin) {
+        if (box == null) return Double.POSITIVE_INFINITY;
+        double[] grown = {box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin};
+        double min = Double.POSITIVE_INFINITY;
         for (double[] p : plan.sample(COLLISION_SAMPLES)) {
-            if (footprintHits(p[0], p[1], p[2], grown)) return true;
+            min = Math.min(min, separation(p[0], p[1], p[2], grown));
         }
-        return false;
+        return min;
     }
 
     /** Point on the Bezier curve at t (de Casteljau). */
@@ -241,6 +335,30 @@ public final class ParkPaths {
         return new double[] {xs[0], ys[0]};
     }
 
+    /** Fraction of the total length reached at curve parameter t, from evenly spaced samples. */
+    private static double completionAt(double[] length, double t) {
+        double total = length[length.length - 1];
+        if (total <= 1e-9) return 1;
+        double index = t * (length.length - 1);
+        int i = Math.min((int) Math.floor(index), length.length - 2);
+        double along = length[i] + (length[i + 1] - length[i]) * (index - i);
+        return along / total;
+    }
+
+    /** Curve parameter at which the length (from evenly spaced samples) reaches {@code target}. */
+    private static double parameterAtLength(double[] length, double target) {
+        int last = length.length - 1;
+        if (length[last] <= 1e-9) return 1;
+        for (int i = 1; i <= last; i++) {
+            if (length[i] >= target) {
+                double piece = length[i] - length[i - 1];
+                double f = piece <= 1e-12 ? 0 : (target - length[i - 1]) / piece;
+                return (i - 1 + f) / last;
+            }
+        }
+        return 1;
+    }
+
     /** Shortest signed turn from a to b, matching Pedro's linear heading interpolation. */
     public static double angleError(double a, double b) {
         double e = (b - a) % (2 * Math.PI);
@@ -249,8 +367,11 @@ public final class ParkPaths {
         return e;
     }
 
-    /** Separating-axis test: robot rectangle (length along heading) vs axis-aligned box. */
-    private static boolean footprintHits(double cx, double cy, double heading, double[] box) {
+    /**
+     * Separating-axis gap between the robot rectangle (length along heading) and an axis-aligned
+     * box: the largest gap over the four axes, so positive = apart (at least that far), negative = overlap.
+     */
+    private static double separation(double cx, double cy, double heading, double[] box) {
         double hl = RobotGeometry.robotHalfLength;
         double hw = RobotGeometry.robotHalfWidth;
         double c = Math.cos(heading);
@@ -261,10 +382,10 @@ public final class ParkPaths {
         double bhy = (box[3] - box[1]) / 2;
         double dx = cx - bx;
         double dy = cy - by;
-        if (Math.abs(dx) > Math.abs(c) * hl + Math.abs(s) * hw + bhx) return false;
-        if (Math.abs(dy) > Math.abs(s) * hl + Math.abs(c) * hw + bhy) return false;
-        if (Math.abs(dx * c + dy * s) > hl + Math.abs(c) * bhx + Math.abs(s) * bhy) return false;
-        return !(Math.abs(-dx * s + dy * c) > hw + Math.abs(s) * bhx + Math.abs(c) * bhy);
+        double gap = Math.abs(dx) - (Math.abs(c) * hl + Math.abs(s) * hw + bhx);
+        gap = Math.max(gap, Math.abs(dy) - (Math.abs(s) * hl + Math.abs(c) * hw + bhy));
+        gap = Math.max(gap, Math.abs(dx * c + dy * s) - (hl + Math.abs(c) * bhx + Math.abs(s) * bhy));
+        return Math.max(gap, Math.abs(-dx * s + dy * c) - (hw + Math.abs(s) * bhx + Math.abs(c) * bhy));
     }
 
     private ParkPaths() {}

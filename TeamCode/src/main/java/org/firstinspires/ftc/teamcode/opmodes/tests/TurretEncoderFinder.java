@@ -5,6 +5,7 @@ import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Turret;
@@ -28,6 +29,7 @@ import java.util.List;
  * Nothing moves during Init. At Start the turret goes to 0.5.
  */
 @Configurable
+@Disabled
 @TeleOp(name = "Turret Encoder Finder", group = "Test")
 public class TurretEncoderFinder extends OpMode {
 
