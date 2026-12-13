@@ -5,11 +5,12 @@ import com.pedropathing.math.Pose;
 import java.util.function.LongSupplier;
 import org.firstinspires.ftc.teamcode.actions.Action;
 import org.firstinspires.ftc.teamcode.autonomous.framework.AutoContext;
+import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
 import org.firstinspires.ftc.teamcode.subsystems.intake.Spinner;
 
 /**
  * One reset move and return during a pickup. Garden: if not full 0.75 s after collecting starts, strafe 2 in.
- * left and straight back. Flower: if the count stops rising for 0.75 s, back up 1 in. and return. The pickup
+ * left and straight back. Flower: if the count stops rising for 0.75 s, back up 1 in. (Three Tip: 1.5) and return. The pickup
  * itself (CollectAction) finishes as soon as the robot is full, even mid-move.
  */
 final class PickupMovement {
@@ -38,6 +39,10 @@ final class PickupMovement {
     private final AutoContext context;
     private final Follower follower;
     private final LongSupplier nanoTime;
+    private final double flowerBackupInches; // Flower reset move; FLOWER's 1 in. unless a routine picks another
+    // Flower reset move drives short paths (TwoTipPaths.flowerResetMove) instead of follower.hold. Three Tip,
+    // 2026-12-12: the hold moved only 0.1-0.5 in. of 1 in. in the 0.6 s leg limit (12-12 rlogs).
+    private final boolean flowerMovesByPath;
     private Phase phase = Phase.IDLE;
     private Location location;
     private Pose pickupPose;
@@ -49,10 +54,25 @@ final class PickupMovement {
         this(context, System::nanoTime);
     }
 
+    /**
+     * flowerBackupInches: how far the Flower reset move backs up (Three Tip: 1.5 in., 2026-12-12).
+     * flowerMovesByPath: drive that move out and back as short paths instead of holding a pose (Three Tip).
+     */
+    PickupMovement(AutoContext context, double flowerBackupInches, boolean flowerMovesByPath) {
+        this(context, System::nanoTime, flowerBackupInches, flowerMovesByPath);
+    }
+
     PickupMovement(AutoContext context, LongSupplier nanoTime) {
+        this(context, nanoTime, -Location.FLOWER.forwardInches, false);
+    }
+
+    PickupMovement(AutoContext context, LongSupplier nanoTime, double flowerBackupInches,
+                   boolean flowerMovesByPath) {
         this.context = context;
         this.follower = context.follower;
         this.nanoTime = nanoTime;
+        this.flowerBackupInches = flowerBackupInches;
+        this.flowerMovesByPath = flowerMovesByPath;
     }
 
     boolean canLeave(boolean approachFinished, Action collection, Location location) {
@@ -61,8 +81,9 @@ final class PickupMovement {
             this.location = location;
             pickupPose = follower.pose();
             double heading = pickupPose.heading();
-            resetPose = new Pose(pickupPose.x() + location.forwardInches * Math.cos(heading) - location.leftInches * Math.sin(heading),
-                    pickupPose.y() + location.forwardInches * Math.sin(heading) + location.leftInches * Math.cos(heading),
+            double forward = location == Location.FLOWER ? -flowerBackupInches : location.forwardInches;
+            resetPose = new Pose(pickupPose.x() + forward * Math.cos(heading) - location.leftInches * Math.sin(heading),
+                    pickupPose.y() + forward * Math.sin(heading) + location.leftInches * Math.cos(heading),
                     heading);
             highestCount = 0;
             advanceTo(Phase.COLLECTING, nanoTime.getAsLong());
@@ -114,13 +135,13 @@ final class PickupMovement {
                     highestCount = Math.max(count, highestCount);
                     phaseStarted = now;
                 } else if (now - phaseStarted >= RETRY_DELAY_NANOS) {
-                    follower.hold(resetPose);
+                    moveTo(resetPose);
                     advanceTo(Phase.MOVING_OUT, now);
                 }
                 break;
             case MOVING_OUT:
                 if (legFinished(resetPose, now)) {
-                    follower.hold(pickupPose);
+                    moveTo(pickupPose);
                     advanceTo(Phase.RETURNING, now);
                 }
                 break;
@@ -132,6 +153,15 @@ final class PickupMovement {
                 break;
             default:
                 break;
+        }
+    }
+
+    /** Flower legs as a path when flowerMovesByPath (from where the robot is now), else a held pose. */
+    private void moveTo(Pose target) {
+        if (location == Location.FLOWER && flowerMovesByPath) {
+            follower.follow(TwoTipPaths.flowerResetMove(follower.pose(), target));
+        } else {
+            follower.hold(target);
         }
     }
 

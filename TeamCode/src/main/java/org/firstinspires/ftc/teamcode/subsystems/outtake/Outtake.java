@@ -61,10 +61,17 @@ public class Outtake implements Subsystem {
     // 6, then 4.5 on 2026-12-10; on 2026-12-12 2, then 4, then 6 as the innate offset went +4, +2, 0, keeping the
     // preload's total at +6 (it looked right there)
     public static double autoPreloadTurretOffsetDeg = 6;
-    // Flywheel RPM added while the preload aim offset is on (setPreloadAimOffset: the auto preload, plus Three
-    // Tip's start-side shots), on top of the shot table and the D-pad RPM trim. Negative = slower. Added
-    // 2026-12-12 (briefly applied to every auto shot).
+    // Flywheel RPM added while the preload aim offset is on (setPreloadAimOffset: the auto preload), on top of
+    // the shot table and the D-pad RPM trim. Negative = slower. Added 2026-12-12 (briefly applied to every auto
+    // shot). Not used in Three Tip: its threeTip*RpmOffset values replace it.
     public static double autoPreloadRpmOffset = -10;
+    // Three Tip only (setThreeTipShots, added 2026-12-12). Its preload aims this much farther left than
+    // autoPreloadTurretOffsetDeg (degrees, positive = left), and its RPM offsets replace autoPreloadRpmOffset
+    // (they don't stack): threeTipPreloadRpmOffset for the preload, threeTipShotRpmOffset for the later shots
+    // from the start-side spot (the ones with the preload aim offset on). Opposite-side shots get no offset.
+    public static double threeTipPreloadExtraTurretDeg = 2;
+    public static double threeTipPreloadRpmOffset = -15; // -5 at first (2026-12-12)
+    public static double threeTipShotRpmOffset = -20; // -15, then -25 on every later shot (2026-12-12)
     // TeleOp turret speed (servo units/s; 1.0 = 480 deg/s, the normal speed) while the robot is inside
     // TurretAim.cellSwitchBand (6 in. either side of the center line) and until the swing after a Cell switch
     // finishes. The switch itself happens as the robot leaves the band, so the band alone wouldn't slow the
@@ -72,6 +79,8 @@ public class Outtake implements Subsystem {
     public static double cellSwitchTurretVel = 0.6; // 288 deg/s; 0.4 at first (2026-12-09)
     private static final double HOOD_DEADBAND = 0.002;
     private enum AutomaticFireRequest { NONE, AT_SPEED, AT_SETTLED_SPEED, WITHOUT_SPEED_CHECK }
+    /** Which Three Tip offsets apply: none (other routines, TeleOp), the preload's, or the later shots'. */
+    public enum ThreeTipShots { OFF, PRELOAD, LATER }
 
     private final ShooterData shooterData = new ShooterData();
     private final TurretAim aim = new TurretAim(Alliance.RED);
@@ -82,6 +91,7 @@ public class Outtake implements Subsystem {
     private boolean zoneRequired = true; // TeleOp; autonomous turns it off (setZoneRequired)
     private boolean autonomousAiming; // set by setAutonomousAiming
     private boolean preloadAimOffset; // set by setPreloadAimOffset
+    private ThreeTipShots threeTipShots = ThreeTipShots.OFF; // set by setThreeTipShots
     private boolean flywheelEnabled;
     private AutomaticFireRequest automaticRequest = AutomaticFireRequest.NONE;
     private boolean confirmingEmpty;
@@ -258,7 +268,21 @@ public class Outtake implements Subsystem {
     public void setPreloadAimOffset(boolean on) { preloadAimOffset = on; }
 
     private double preloadTurretOffsetDeg() {
-        return preloadAimOffset ? autoPreloadTurretOffsetDeg : 0;
+        if (!preloadAimOffset) return 0;
+        return autoPreloadTurretOffsetDeg
+                + (threeTipShots == ThreeTipShots.PRELOAD ? threeTipPreloadExtraTurretDeg : 0);
+    }
+
+    /** Three Tip turns on its offsets (PRELOAD from start, LATER once the preload is done). init() resets it. */
+    public void setThreeTipShots(ThreeTipShots shots) { threeTipShots = shots; }
+
+    /** RPM the auto adds to the table: Three Tip's offset when on, else the preload's while that's on. */
+    private double autoRpmOffset() {
+        switch (threeTipShots) {
+            case PRELOAD: return threeTipPreloadRpmOffset;
+            case LATER: return preloadAimOffset ? threeTipShotRpmOffset : 0; // start-side shots only
+            default: return preloadAimOffset ? autoPreloadRpmOffset : 0;
+        }
     }
 
     private boolean hasValidAutomaticShot() {
@@ -276,8 +300,7 @@ public class Outtake implements Subsystem {
         double rpm = shooterData.getRPMVal(distance);
         double hood = shooterData.getAngleVal(distance);
         boolean valid = rpm != shooterData.INVALID && hood != shooterData.INVALID;
-        double preloadRpm = preloadAimOffset ? autoPreloadRpmOffset : 0;
-        shooter.setTargetRPM(flywheelEnabled && valid ? Math.max(0, rpm + rpmOffset + preloadRpm) : 0);
+        shooter.setTargetRPM(flywheelEnabled && valid ? Math.max(0, rpm + rpmOffset + autoRpmOffset()) : 0);
         shooter.updateShotSpeedReadiness(rpmTolerance);
         if (flywheelEnabled && valid) {
             double wantedHood = hood + hoodOffset;
@@ -366,6 +389,7 @@ public class Outtake implements Subsystem {
     public void init(){
         lastHood = Double.NaN;
         preloadAimOffset = false;
+        threeTipShots = ThreeTipShots.OFF;
         shooter.init();
         turret.init();
         lights.init();
@@ -391,6 +415,8 @@ public class Outtake implements Subsystem {
         Logger.recordOutput("Aim/InnateOffsetDeg", innateTurretOffset);
         Logger.recordOutput("Aim/PreloadOffsetDeg", preloadTurretOffsetDeg());
         Logger.recordOutput("Shooter/PreloadRpmOffset", preloadAimOffset ? autoPreloadRpmOffset : 0);
+        Logger.recordOutput("Shooter/AutoRpmOffset", autoRpmOffset()); // the one actually applied
+        Logger.recordOutput("Auto/ThreeTipShots", threeTipShots.name());
         Logger.recordOutput("Aim/CellSwitchSlow", !autonomousAiming && (cellSwingActive || aim.isInCellSwitchBand()));
         turret.logPsiKitData();
     }

@@ -20,6 +20,9 @@ public final class TwoTipPaths {
     private static final double MAX_HIVE_CHECK_DISTANCE_FROM_SIDE_WALL = 33.0;
     private static final double HIVE_CHECK_END_WALL_SHIFT_INCHES = 3.0;
     private static final double START_SIDE_SHOT_WALL_GAP_INCHES = 3.0;
+    // Two Tip Plus's final start-side shot (Side Flower check saw the tags) is this much farther from the end
+    // wall than the other start-side shots (team's pick, 2026-12-12). The Garden no-tip shot and Three Tip keep 3 in.
+    private static final double SIDE_FLOWER_START_SIDE_SHOT_EXTRA_WALL_GAP_INCHES = 5.0;
     private static final Pose RED_SIDE_WALL_CONTROL = new Pose(18, FieldPoses.ThreeTip.SIDE_FLOWER.y());
     // Garden Hive check spot (2026-12-10): the Side Flower check spot (~33, 43.4: ~25 in. toward the side wall
     // from the audience Cell, ~11.5 in. further from the Hive center) mirrored onto the checked Cell. HuskyLens
@@ -76,7 +79,14 @@ public final class TwoTipPaths {
     }
 
     public static Path sideFlowerApproach(Pose start, Alliance alliance) {
-        Pose end = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER, alliance);
+        return sideFlowerApproach(start, alliance, 0);
+    }
+
+    /** extraTowardWallInches moves the end that much closer to the side wall (red frame -x, then rotated). */
+    public static Path sideFlowerApproach(Pose start, Alliance alliance, double extraTowardWallInches) {
+        Pose flower = FieldPoses.ThreeTip.SIDE_FLOWER;
+        Pose end = FieldPoses.forAlliance(
+                new Pose(flower.x() - extraTowardWallInches, flower.y(), flower.heading()), alliance);
         return Paths.line(start, end).constant(end)
                 .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
     }
@@ -86,6 +96,15 @@ public final class TwoTipPaths {
         Pose end = new Pose(start.x() - FLOWER_BACKUP_INCHES * Math.cos(heading),
                 start.y() - FLOWER_BACKUP_INCHES * Math.sin(heading), heading);
         return Paths.line(start, end).constant(heading)
+                .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
+    }
+
+    /**
+     * A short straight move at the Flower approach speed, keeping start's heading: the pickup reset move
+     * (PickupMovement, Three Tip) out and back. A path, not a hold: the hold moved only 0.1-0.5 in. of 1 in.
+     */
+    public static Path flowerResetMove(Pose start, Pose end) {
+        return Paths.line(start, end).constant(start.heading())
                 .with(Constants.foresightConfig.maxPathSpeed.at(FLOWER_APPROACH_MAX_SPEED));
     }
 
@@ -183,8 +202,22 @@ public final class TwoTipPaths {
         return Paths.line(start, end).linear(start, end);
     }
 
+    /**
+     * Two Tip Plus final shot after the Side Flower check saw the start-side tags: the start-side shot
+     * moved SIDE_FLOWER_START_SIDE_SHOT_EXTRA_WALL_GAP_INCHES farther from the end wall (toward the Cell).
+     */
+    public static Path sideFlowerCheckToStartSideShot(Pose start, Pose autoStart, Alliance alliance) {
+        Pose end = startSideShotPose(autoStart, alliance,
+                START_SIDE_SHOT_WALL_GAP_INCHES + SIDE_FLOWER_START_SIDE_SHOT_EXTRA_WALL_GAP_INCHES);
+        return Paths.line(start, end).linear(start, end);
+    }
+
     private static Pose startSideShotPose(Pose autoStart, Alliance alliance) {
-        double wallDistance = RobotGeometry.robotHalfLength + START_SIDE_SHOT_WALL_GAP_INCHES;
+        return startSideShotPose(autoStart, alliance, START_SIDE_SHOT_WALL_GAP_INCHES);
+    }
+
+    private static Pose startSideShotPose(Pose autoStart, Alliance alliance, double wallGap) {
+        double wallDistance = RobotGeometry.robotHalfLength + wallGap;
         double y = alliance == Alliance.RED ? wallDistance : FieldLandmarks.FIELD_SIZE_INCHES - wallDistance;
         return new Pose(autoStart.x(), y, autoStart.heading());
     }

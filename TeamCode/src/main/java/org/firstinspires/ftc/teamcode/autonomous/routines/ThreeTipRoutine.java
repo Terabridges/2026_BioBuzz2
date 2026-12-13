@@ -20,12 +20,14 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.ParkPaths;
 import org.firstinspires.ftc.teamcode.autonomous.paths.StallProtectedPathAction;
 import org.firstinspires.ftc.teamcode.autonomous.paths.ThreeTipPaths;
 import org.firstinspires.ftc.teamcode.autonomous.paths.TwoTipPaths;
+import org.firstinspires.ftc.teamcode.subsystems.outtake.Outtake;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
 import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 
 /** Unified Three Tip route handling both Close (Audience, 4 paths) and Far (Rear, 5 paths) start sides. */
 public final class ThreeTipRoutine implements AutoRoutine {
     private static final double COLLECTION_TIMEOUT_SECONDS = 2.25;
+    private static final double FLOWER_PICKUP_BACKUP_INCHES = 1.5; // PickupMovement's Flower reset move
 
 
     private enum State {
@@ -46,6 +48,9 @@ public final class ThreeTipRoutine implements AutoRoutine {
         TO_SIDE_FLOWER_LINEUP("Drive to Side Flower lineup"),
         LOWER_SIDE_RAMP("Lower ramp for Side Flower"),
         TO_SIDE_FLOWER("Drive to Side Flower"),
+        CHECK_SIDE_FLOWER_LOAD("Check Side Flower load"),
+        BACK_UP_FROM_SIDE_FLOWER("Back up from Side Flower"),
+        COLLECT_AFTER_SIDE_FLOWER_BACKUP("Keep intaking after Side Flower backup"),
         CHECK_HIVE_AFTER_SIDE_FLOWER("Wait for audience-side Hive tags after Side Flower"),
         DRIVE_SIDE_FLOWER_TO_SHOOT("Drive Side Flower to Shoot"),
         SHOOT_SIDE_FLOWER("Shoot Side Flower"),
@@ -83,6 +88,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
     private final ElapsedTime waitTimer = new ElapsedTime();
     private final ElapsedTime allianceTimer = new ElapsedTime();
     private final ElapsedTime rampTimer = new ElapsedTime();
+    private final ElapsedTime collectionTimer = new ElapsedTime(); // Side Flower recovery intake
 
     private final PickupMovement pickupMovement;
     private final StateMachine machine;
@@ -100,7 +106,9 @@ public final class ThreeTipRoutine implements AutoRoutine {
     public ThreeTipRoutine(AutoContext context) {
         this.context = context;
         flowerRamp = new FlowerRamp(context);
-        pickupMovement = new PickupMovement(context);
+        // Flower pickup backup 1.5 in. instead of Two Tip Plus's 1 in. (team's pick, 2026-12-12), driven as a
+        // short path out and back: the pose hold moved only 0.1-0.5 in. of 1 in. (12-12 rlogs)
+        pickupMovement = new PickupMovement(context, FLOWER_PICKUP_BACKUP_INCHES, true);
         this.waitForHive = context.config.hasHiveWait();
         this.pathTest = context.mode == AutoContext.Mode.PATH_TEST;
         this.isClose = context.config.redRouteSide() == StartSide.AUDIENCE;
@@ -162,6 +170,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
                                 : isClose ? State.TO_GARDEN : State.TO_FAR_REAR_FLOWER,
                         () -> {
                             recordShotTimeout(preloadShot);
+                            // Later start-side shots: Outtake.threeTipShotRpmOffset (opposite-side shots: none)
+                            context.runMechanism(robot -> robot.outtake.setThreeTipShots(Outtake.ThreeTipShots.LATER));
                             if (sideFlowerFirst) {
                                 // Like Two Tip Plus: line up with the ramp up, lower it, then creep in
                                 follower.follow(ThreeTipPaths.redAudienceStartToSideFlowerLineup(
@@ -237,7 +247,8 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 .transition(() -> pathTest || rampTimer.seconds() >= TwoTipRoutine.RAMP_LOWER_SECONDS,
                         State.TO_SIDE_FLOWER, () -> {
                             sideFlowerApproach = new StallProtectedPathAction(follower,
-                                    TwoTipPaths.sideFlowerApproach(follower.pose(), context.config.alliance));
+                                    TwoTipPaths.sideFlowerApproach(follower.pose(), context.config.alliance,
+                                            ThreeTipPaths.sideFlowerExtraTowardWallInches));
                             sideFlowerApproach.start();
                         })
                 .state(State.TO_SIDE_FLOWER)
@@ -246,21 +257,31 @@ public final class ThreeTipRoutine implements AutoRoutine {
                                 sideFlowerApproach.result() == Action.Result.SUCCEEDED
                                         || sideFlowerApproach.result() == Action.Result.TIMED_OUT,
                                 flowerCollect, PickupMovement.Location.FLOWER),
-                        sideFlowerFirst ? State.CHECK_HIVE_AFTER_SIDE_FLOWER : State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> {
+                        State.CHECK_SIDE_FLOWER_LOAD, () -> {
+                            if (sideFlowerFirst) {
+                                // From where the intake stopped (before any recovery backup), like Two Tip Plus
+                                redAudienceHiveCheckPose = TwoTipPaths.sideFlowerHiveCheckPose(
+                                        follower.pose(), context.config.alliance);
+                            }
                             if (flowerCollect.result() == Action.Result.TIMED_OUT) {
                                 context.runMechanism(robot -> robot.intake.collect());
                             }
-                            if (sideFlowerFirst) {
-                                redAudienceHiveCheckPose = TwoTipPaths.sideFlowerHiveCheckPose(
-                                        follower.pose(), context.config.alliance);
-                                startRedAudienceHiveCheck(TwoTipPaths.sideFlowerToHiveCheck(
-                                        follower.pose(), redAudienceHiveCheckPose));
-                            } else {
-                                follower.follow(sideFlowerToShootPath);
-                            }
-                            // Ramp up 40% of the way along the departure (the 0.5 s raise hit the side Flower)
-                            flowerRamp.scheduleRaiseAtCompletion(FlowerRamp.SIDE_FLOWER_RAISE_COMPLETION);
                         })
+                // Same recovery as Two Tip Plus (2026-12-12): collect timed out and not full -> back up 2 in.
+                // with the ramp still down, keep intaking 0.6 s, then leave. departSideFlower raises the ramp.
+                .state(State.CHECK_SIDE_FLOWER_LOAD)
+                .transition(this::needsFlowerRecovery, State.BACK_UP_FROM_SIDE_FLOWER,
+                        () -> follower.follow(TwoTipPaths.backUpForFlowerShot(follower.pose())))
+                .transition(() -> sideFlowerFirst, State.CHECK_HIVE_AFTER_SIDE_FLOWER, this::departSideFlower)
+                .transition(() -> true, State.DRIVE_SIDE_FLOWER_TO_SHOOT, this::departSideFlower)
+                .state(State.BACK_UP_FROM_SIDE_FLOWER)
+                .transition(this::canAdvanceAfterDrive, State.COLLECT_AFTER_SIDE_FLOWER_BACKUP,
+                        collectionTimer::reset)
+                .state(State.COLLECT_AFTER_SIDE_FLOWER_BACKUP)
+                .transition(() -> flowerRecoveryIntakeDone() && sideFlowerFirst,
+                        State.CHECK_HIVE_AFTER_SIDE_FLOWER, this::departSideFlower)
+                .transition(this::flowerRecoveryIntakeDone, State.DRIVE_SIDE_FLOWER_TO_SHOOT,
+                        this::departSideFlower)
                 .state(State.CHECK_HIVE_AFTER_SIDE_FLOWER)
                 .transition(this::canLeaveRedAudienceHiveCheck,
                         State.DRIVE_SIDE_FLOWER_TO_SHOOT, () -> {
@@ -310,6 +331,27 @@ public final class ThreeTipRoutine implements AutoRoutine {
         flowerRamp.lower();
         context.runMechanism(robot -> robot.intake.collect());
         approach.start();
+    }
+
+    private boolean needsFlowerRecovery() {
+        return flowerCollect.result() == Action.Result.TIMED_OUT
+                && context.testMechanism(robot -> !robot.intake.spinner.isFull());
+    }
+
+    private boolean flowerRecoveryIntakeDone() {
+        return collectionTimer.seconds() >= TwoTipRoutine.FLOWER_RECOVERY_INTAKE_SECONDS;
+    }
+
+    /** Leaves the Side Flower: to the Hive check (Side Flower first) or straight to the shot. */
+    private void departSideFlower() {
+        Pose start = context.follower.pose();
+        if (sideFlowerFirst) {
+            startRedAudienceHiveCheck(TwoTipPaths.sideFlowerToHiveCheck(start, redAudienceHiveCheckPose));
+        } else {
+            context.follower.follow(sideFlowerToShootPath);
+        }
+        // Ramp up 40% of the way along the departure (the 0.5 s raise hit the side Flower)
+        flowerRamp.scheduleRaiseAtCompletion(FlowerRamp.SIDE_FLOWER_RAISE_COMPLETION);
     }
 
     private void startRedAudienceHiveCheck(Path path) {
@@ -422,6 +464,9 @@ public final class ThreeTipRoutine implements AutoRoutine {
         result = Result.RUNNING;
 
         flowerRamp.raise();
+        // Three Tip's own preload aim and RPM offsets (Outtake.threeTipPreload*, 2026-12-12); switched to the
+        // later-shot offset once the preload is done. Outtake.init resets it, so TeleOp never gets it.
+        context.runMechanism(robot -> robot.outtake.setThreeTipShots(Outtake.ThreeTipShots.PRELOAD));
         waitTimer.reset();
         machine.setState(State.WAIT_FOR_HIVE_PRELOAD);
         machine.start();

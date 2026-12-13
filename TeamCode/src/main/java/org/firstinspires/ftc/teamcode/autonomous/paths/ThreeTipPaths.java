@@ -79,6 +79,12 @@ public final class ThreeTipPaths {
     public static double gardenExtraTowardSideWallInches = 2.0;
 
     /**
+     * Three Tip's Side Flower intake end (audience-start route, TwoTipPaths.sideFlowerApproach) is this much closer
+     * to the side wall than Two Tip Plus's (team's pick, 2026-12-12). 0 = Two Tip Plus's.
+     */
+    public static double sideFlowerExtraTowardWallInches = 0.5;
+
+    /**
      * Start-side shot spot to the Garden: Two Tip Plus's start-to-Garden curve into the corner (it was a straight
      * line until 2026-12-10), ending gardenExtraTowardSideWallInches deeper toward the side wall.
      */

@@ -239,8 +239,19 @@ utility/       Utility.clamp, EdgeDetector, AbsoluteAnalogEncoder, BulkReadClock
   fine. A stopgap: the mirror matches the CAD Cells, so the cause is more likely the blue pose/heading or the real
   Hive position. Check a blue rlog against a known robot position before trusting or growing it.
   **Preload RPM offset:** `Outtake.autoPreloadRpmOffset` (**−10**, Panels; added 2026-12-12) is added to the target
-  RPM while the preload aim offset is on (the auto preload, plus Three Tip's start-side shots), on top of the table
+  RPM while the preload aim offset is on (the auto preload), on top of the table
   and D-pad RPM trim. Other auto shots and TeleOp are unaffected. rlog `Shooter/PreloadRpmOffset`.
+  **Three Tip offsets** (added 2026-12-12, untried; Panels): its preload aims `Outtake.threeTipPreloadExtraTurretDeg`
+  (**2°**) farther left than `autoPreloadTurretOffsetDeg` (so +8 total) and uses `threeTipPreloadRpmOffset` (**−15**);
+  the later **start-side** shots (the ones with the preload aim offset on: tags-seen Side Flower shot and Garden
+  shot) use `threeTipShotRpmOffset` (**−20**). Opposite-side shots (rear Flower, timed-out Side Flower, far-route
+  Garden) get **no** RPM offset, as before (team: the high shots were the start-side ones). Both RPM offsets
+  *replace* the −10 preload offset (no stacking). Same day it was −5/−15, then −15/−25 on every later shot. Start-side shots keep the plain +6° preload aim. `ThreeTipRoutine.start` sets
+  `Outtake.setThreeTipShots(PRELOAD)`, the exit from SHOOT_PRELOAD sets `LATER`, `Outtake.init` resets to `OFF`.
+  Why: Three Tip shots missed a bit high (team, 2026-12-12); a flat −20 on every shot was tried in code and reverted
+  the same day. Its tags-seen route fires every volley from the ~51–53 in start-side spot (Two Tip Plus fires its
+  later volleys from 32–42 in); firing itself (RPM dip, turret kick) matched Two Tip Plus in the 12-12 rlogs.
+  rlogs `Shooter/AutoRpmOffset` (applied), `Auto/ThreeTipShots`.
   **Innate turret offset:** `Outtake.innateTurretOffset` (**0**; on 2026-12-12 it went +4, +2, then back to 0 because auto shots after the preload still went slightly left at +2; positive = left, degrees, Panels; both alliances, TeleOp
   and autos; rlog `Aim/InnateOffsetDeg`). Added 2026-12-10 as a permanent trim (tried +6, set back to 0): gamepad 2 B (`clearOffsets`) and
   OpMode start reset only the D-pad trim, never this. Total turret offset = D-pad trim + innate + blue offset
@@ -560,7 +571,21 @@ code, and ask before assigning empty buttons.
   **Matched to Two Tip Plus (2026-12-10, after missed shots and the ramp hitting the wall):** the Side Flower
   is reached via `TwoTipPaths.sideFlowerLineup` with the ramp **up**, then the ramp lowers (0.2 s,
   `TwoTipRoutine.RAMP_LOWER_SECONDS`), then `TwoTipPaths.sideFlowerApproach` creeps in (it used to lower the ramp
-  at the start pose, facing the audience wall). Tags-seen shots use Two Tip Plus's start-side spot
+  at the start pose, facing the audience wall). The approach ends **0.5 in. closer to the side wall** than Two Tip
+  Plus's (`ThreeTipPaths.sideFlowerExtraTowardWallInches`, 2026-12-12, team's pick, untried; audience-start route
+  only, via `TwoTipPaths.sideFlowerApproach(start, alliance, extra)`). Three Tip's `PickupMovement` Flower reset
+  move backs up **1.5 in.** (`ThreeTipRoutine.FLOWER_PICKUP_BACKUP_INCHES`, 2026-12-12, untried; every Three Tip
+  Flower pickup) instead of 1 in.; Two Tip/Two Tip Plus keep 1 in. **The Flower reset move barely moves:** it is a
+  `follower.hold` with a 0.6 s leg limit, and in the 12-12 rlogs the 1 in. backup moved only 0.1–0.5 in. before
+  timing out (5 of 5 runs), while the 2 in. recovery backup (a path, `backUpForFlowerShot`) moved the full 2 in. in
+  ~0.43 s. **So Three Tip's Flower reset move now drives short paths** out and back
+  (`TwoTipPaths.flowerResetMove`, Flower approach speed 0.3, heading held; `PickupMovement(..., flowerMovesByPath =
+  true)`; 2026-12-12, untried). The 0.35 in. / 0.6 s leg checks are unchanged; Garden and Two Tip still hold a pose.
+  Check the next Three Tip rlog for how far "Backing up at Side Flower" actually moves. **Side Flower recovery** (added 2026-12-12, untried; both Three Tip
+  routes): like Two Tip Plus, if the Flower collect times out and the intake isn't full, it backs up 2 in.
+  (`TwoTipPaths.backUpForFlowerShot`) with the ramp still down and keeps intaking 0.6 s
+  (`TwoTipRoutine.FLOWER_RECOVERY_INTAKE_SECONDS`) before leaving (states Check / Back up / Keep intaking after
+  Side Flower backup). The Hive check spot is still picked from where the intake stopped. Tags-seen shots use Two Tip Plus's start-side spot
   (`hiveCheckToStartSideShot`, ~(30, 11), facing the audience wall); timed out uses its opposite spot (rear Flower
   line-up). The Side Flower shot is `afterPath(…, skipEmptyBatch = true)` like Two Tip Plus. The Garden leg uses Two Tip
   Plus's start-to-Garden curve (control (19.5, 21); it was a straight line), but ends **2 in. deeper toward the
@@ -569,7 +594,11 @@ code, and ask before assigning empty buttons.
   odometry drift after ~11 s of driving, or reaching the audience wall before the side wall.
   **Start-side shots use the preload aim offset** (6° since 2026-12-12, `Outtake.autoPreloadTurretOffsetDeg`; 2026-12-10): the
   tags-seen Side Flower shot and the Garden shot, via `ShootAction.afterPath(…, preloadAim)`. The timed-out
-  opposite-side shot doesn't. Two Tip Plus's start-side shot still has no offset. The old
+  opposite-side shot doesn't. Two Tip Plus's start-side shot still has no offset. **Two Tip Plus's final
+  start-side shot** (Side Flower check saw the tags, `TwoTipPaths.sideFlowerCheckToStartSideShot`) stands **5 in.
+  farther from the end wall** than the other start-side shots (8 in. gap vs 3; red (30.3, 16.2), blue (111.2, 125.3),
+  ~48 in. from the Cell instead of ~52; team's pick 2026-12-12, untried). The Garden no-tip start-side shot and
+  Three Tip's keep the 3 in. gap. The old
   `SIDE_FLOWER_TO_SHOOT` (40, 17, facing the side wall) is now used only by the Garden-first route.
 - **Two Tip Hive checks (HuskyLens, `hiveDetectionEnabled`):** after the Garden, check the opposite-side tags.
   Seen means the preload tipped the Hive, so the Garden shot goes to the opposite side. Not seen means it

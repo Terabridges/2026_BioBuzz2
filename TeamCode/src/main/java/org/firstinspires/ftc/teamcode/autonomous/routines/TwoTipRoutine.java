@@ -25,7 +25,7 @@ import org.firstinspires.ftc.teamcode.utility.visionUtility.HuskyLensHiveTags;
 /** Unified Two Tip route handling both Close (Audience) and Far (Rear) start sides. */
 public final class TwoTipRoutine implements AutoRoutine {
     private static final double COLLECTION_TIMEOUT_SECONDS = 2.25;
-    private static final double FLOWER_RECOVERY_INTAKE_SECONDS = 0.6;
+    static final double FLOWER_RECOVERY_INTAKE_SECONDS = 0.6; // also Three Tip's side Flower
     static final double RAMP_LOWER_SECONDS = 0.2; // also Three Tip's side Flower
     private static final double SIDE_FLOWER_LINEUP_TOLERANCE = 8.0;
     // Both Hive checks start their wait only once the robot has settled at the check spot (2026-12-10): on 12-10
@@ -345,7 +345,7 @@ public final class TwoTipRoutine implements AutoRoutine {
                 .transition(() -> canLeaveHiveCheck(context.config.startSide, START_SIDE_HIVE_WAIT_SECONDS),
                         State.RETURN_FROM_SIDE_FLOWER, () -> {
                     if (hiveCheckTagSeen) {
-                        follower.follow(TwoTipPaths.hiveCheckToStartSideShot(
+                        follower.follow(TwoTipPaths.sideFlowerCheckToStartSideShot(
                                 follower.pose(), context.config.startPose, context.config.alliance));
                     } else {
                         driveToOppositeSideShot();

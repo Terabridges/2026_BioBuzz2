@@ -363,7 +363,7 @@ public class TwoTipRoutineTest {
             Pose contact = new Pose(flower.x() + stoppedShort, flower.y(), flower.heading());
             Pose check = TwoTipPaths.sideFlowerHiveCheckPose(contact, Alliance.RED);
             Path far = TwoTipPaths.toRearFlowerLineup(check, Alliance.RED);
-            Path near = TwoTipPaths.hiveCheckToStartSideShot(check, FieldPoses.RED_AUDIENCE_START, Alliance.RED);
+            Path near = TwoTipPaths.sideFlowerCheckToStartSideShot(check, FieldPoses.RED_AUDIENCE_START, Alliance.RED);
             assertClearsHiveFrame(TwoTipPaths.sideFlowerToHiveCheck(contact, check), Alliance.RED);
             assertClearsHiveFrame(far, Alliance.RED);
             assertClearsHiveFrame(near, Alliance.RED);
