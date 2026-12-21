@@ -134,6 +134,10 @@ public abstract class BaseAutoOpMode extends OpMode {
 
             Scheduler.execute();
 
+            if (robot != null) {
+                TrackingControl.getInstance().update();
+            }
+
             if (!routineStopped) {
                 try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Follower")) {
                     followerManager.update();

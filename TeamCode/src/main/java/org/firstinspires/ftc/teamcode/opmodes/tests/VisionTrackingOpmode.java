@@ -80,6 +80,8 @@ public class VisionTrackingOpmode extends OpMode {
         followerManager.update();
         Scheduler.execute();
         controlsUpdate();
+
+        TrackingControl.getInstance().update();
         robot.update();
 
         controlsTelemetryUpdate();

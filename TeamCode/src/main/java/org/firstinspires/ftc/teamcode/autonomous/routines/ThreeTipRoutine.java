@@ -287,7 +287,7 @@ public final class ThreeTipRoutine implements AutoRoutine {
 
         context.runMechanism(robot -> {
             Pose target = robot.vision.getBestClusterPose(context.follower.pose(), 0.0);
-            if ((target.x() != 0.0 || target.y() != 0.0) && tracker.isPoseWithinBounds(target)) {
+            if (target != null) {
                 validVisionTargetFound = true;
             }
         });
