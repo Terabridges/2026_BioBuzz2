@@ -22,6 +22,8 @@ import org.firstinspires.ftc.teamcode.autonomous.paths.ThreeTipPaths;
 import org.firstinspires.ftc.teamcode.utility.shooterUtility.TurretAim;
 import org.firstinspires.ftc.teamcode.utility.visionUtility.TrackingControl;
 
+import java.util.List;
+
 /** Unified Three Tip route handling both Close (Audience, 4 paths) and Far (Rear, 5 paths) start sides. */
 public final class ThreeTipRoutine implements AutoRoutine {
     private static final double GARDEN_WAIT_SECONDS = 0.75;
@@ -230,20 +232,15 @@ public final class ThreeTipRoutine implements AutoRoutine {
                 .transition(() -> canAdvanceAfterShot(shoot) && shouldAttemptVisionCleanup(),
                         State.VISION_CLEANUP_FETCH, () -> {
                             recordShotTimeout(shoot);
-                            TrackingControl tracker = TrackingControl.getInstance();
-                            tracker.setAllianceBounds(context.config.alliance);
-                            tracker.startFetching();
+                            TrackingControl.getInstance().startFetching();
                         })
                 .transition(() -> canAdvanceAfterShot(shoot) && !shouldAttemptVisionCleanup(),
                         State.TO_PARK, () -> recordShotTimeout(shoot))
 
                 // --- VISION CLEANUP (Pedro 3 Pathing Generation) ---
                 .state(State.VISION_CLEANUP_FETCH)
-                .loop(() -> TrackingControl.getInstance().update())
                 .transition(() -> !TrackingControl.getInstance().isAutoFetching(),
                         State.VISION_CLEANUP_ALIGN, () -> {
-                            TrackingControl.getInstance().resetFieldBounds();
-
                             Pose alignPose;
                             if (isClose) {
                                 alignPose = FieldPoses.forAlliance(FieldPoses.ThreeTip.SIDE_FLOWER_TO_SHOOT, context.config.alliance);
@@ -282,15 +279,17 @@ public final class ThreeTipRoutine implements AutoRoutine {
         if (remainingAutoSeconds < MIN_TIME_FOR_VISION_CLEANUP_SECONDS) return false;
 
         TrackingControl tracker = TrackingControl.getInstance();
-        tracker.setAllianceBounds(context.config.alliance);
+        tracker.setGameState(false, context.config.alliance);
+
         validVisionTargetFound = false;
 
-        context.runMechanism(robot -> {
-            Pose target = robot.vision.getBestClusterPose(context.follower.pose(), 0.0);
-            if (target != null) {
-                validVisionTargetFound = true;
-            }
-        });
+        // Give the tracker a fresh frame to update its Weaver paths
+        tracker.updatePreview();
+
+        List<Pose> targets = tracker.getPreviewSequence();
+        if (targets != null && !targets.isEmpty()) {
+            validVisionTargetFound = true;
+        }
 
         return validVisionTargetFound;
     }
@@ -415,7 +414,6 @@ public final class ThreeTipRoutine implements AutoRoutine {
         if (TrackingControl.getInstance().isAutoFetching()) {
             TrackingControl.getInstance().cancelFetching();
         }
-        TrackingControl.getInstance().resetFieldBounds();
 
         machine.stop();
         preloadShot.stop();

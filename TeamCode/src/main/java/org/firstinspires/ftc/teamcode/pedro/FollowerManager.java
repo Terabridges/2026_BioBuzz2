@@ -17,7 +17,7 @@ import org.psilynx.psikit.ftc.HardwareMapWrapper;
  * Static storage is a stopped, one-time auto-to-TeleOp handoff, not a global follower cache.
  * A different HardwareMap or a new auto discards the old handoff.
  */
-public final class FollowerManager {
+public class FollowerManager {
     private static Handoff pending;
 
     private static final class Handoff {

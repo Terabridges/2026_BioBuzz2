@@ -42,7 +42,7 @@ public class IntakeDriveHoldTest extends OpMode {
         followerManager = FollowerManager.forTeleOp(hardwareMap);
         follower = followerManager.follower();
         robot = new Robot(hardwareMap, telemetry);
-        visionControl = new VisionControl(robot.vision, gamepad1, gamepad2);
+        visionControl = new VisionControl(robot.vision, follower, gamepad1, gamepad2);
         intakeControl = new IntakeControl(robot.intake, gamepad1);
         driveControl = new DriveHoldTestControl(new PedroDrive(follower), gamepad1);
 

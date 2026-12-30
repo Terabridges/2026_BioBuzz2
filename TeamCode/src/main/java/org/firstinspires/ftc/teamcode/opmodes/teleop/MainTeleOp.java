@@ -23,33 +23,13 @@ import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.outtake.Shooter;
 import org.firstinspires.ftc.teamcode.utility.BulkReadClock;
 import org.firstinspires.ftc.teamcode.utility.EdgeDetector;
+import org.firstinspires.ftc.teamcode.utility.visionUtility.TrackingControl;
 import org.psilynx.psikit.core.Logger;
 import org.psilynx.psikit.ftc.autolog.PsiKitAutoLog;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * The match TeleOp. The buttons live in the Control classes (see doc/gamepadControls.md):
- * <pre>
- * Gamepad 1
- *   sticks    drive (field-centric, flipped 180 on blue)   DriveControl
- *   LB        slow mode while held                   DriveControl
- *   RT / LT   intake in / out                        IntakeControl
- *   A         toggle ramp                            IntakeControl
- *   B         toggle flywheel                        OuttakeControl
- *   X         toggle auto shoot                      OuttakeControl
- *   Y         manual shot: fires while held          OuttakeControl
- *   D-pad down  switch target Cell (close / far)     OuttakeControl
- * Gamepad 2
- *   Start     switch alliance (red / blue), in INIT or during the match   here
- *   X / A     in INIT: select a close / far start corner, overriding an inherited pose   here
- *             during the match: reset the pose to the close / far corner, clear the shot offsets
- *   Y         switch target Cell (close / far), same as gamepad 1 D-pad down   OuttakeControl
- *   Back      recalibrate the Pinpoint gyro (drive held still 0.5 s)          here
- *   D-pad, bumpers, B    shot offsets                OuttakeControl
- * </pre>
- */
 @Configurable
 @PsiKitAutoLog(rlogPort = 5802)
 @TeleOp(name = "MainTeleOp", group = "Main")
@@ -113,13 +93,18 @@ public class MainTeleOp extends OpMode {
         robot = new Robot(hardwareMap, telemetry);
         // TeleOp doesn't use the HuskyLens yet, and reading it costs ~10 ms per loop
         robot.vision.setHuskyLensEnabled(false);
-        // The pose and velocity are only asked for after Start, once the drive is running
+
+        // --- TRACKING CONTROL INITIALIZATION ---
+        TrackingControl.initialize(robot, drive.follower());
+        TrackingControl.getInstance().setGameState(false, alliance);
+        TrackingControl.getInstance().clearAll();
+
         robot.outtake.setMotionSource(() -> drive.follower().pose(), () -> drive.follower().velocity());
         outtakeControl = new OuttakeControl(robot.outtake, robot.intake.spinner, gamepad1, gamepad2);
         outtakeControl.setAlliance(alliance);
         intakeControl = new IntakeControl(robot.intake, gamepad1);
         mechanismControls = new Control[]{
-                new VisionControl(robot.vision, gamepad1, gamepad2),
+                new VisionControl(robot.vision, drive.follower(), gamepad1, gamepad2),
                 outtakeControl,
                 intakeControl};
         controlTimeKeys = new String[mechanismControls.length];
@@ -188,28 +173,37 @@ public class MainTeleOp extends OpMode {
         resetFar.update(gamepad2.a);
         recalibrateImu.update(gamepad2.back);
 
-        // Each block logs its time to PsiKit under "LoopTimes (ms)/..." (no-op without PsiKit)
-        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/DriveControl")) {
-            if (isCalibratingImu(now)) drive.drive().robotCentric(0, 0, 0);
-            else driveControl.update();
+        try (Logger.TimedBlock ignored = Logger.timeMs("LoopTimes (ms)/DriveControl")) {
+            if (isCalibratingImu(now)) {
+                drive.drive().robotCentric(0, 0, 0);
+            } else if (!TrackingControl.getInstance().isAutoFetching()) {
+                driveControl.update();
+            }
         }
-        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/DriveUpdate")) {
+        try (Logger.TimedBlock ignored = Logger.timeMs("LoopTimes (ms)/DriveUpdate")) {
             drive.update();
         }
 
         for (int k = 0; k < mechanismControls.length; k++) {
-            try (Logger.TimedBlock t = Logger.timeMs(controlTimeKeys[k])) {
+            try (Logger.TimedBlock ignored = Logger.timeMs(controlTimeKeys[k])) {
                 mechanismControls[k].update();
             }
         }
-        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/RobotUpdate")) {
+        try (Logger.TimedBlock ignored = Logger.timeMs("LoopTimes (ms)/RobotUpdate")) {
             robot.update();
         }
-        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/OuttakeLog")) {
-            robot.outtake.logPsiKitData(); // Turret commanded vs encoder, firing flags
+        try (Logger.TimedBlock ignored = Logger.timeMs("LoopTimes (ms)/OuttakeLog")) {
+            robot.outtake.logPsiKitData();
             logMotion();
         }
-        try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Telemetry")) {
+
+        // --- MOVED: Update vision tracking 50+ times per second ---
+        try (Logger.TimedBlock ignored = Logger.timeMs("LoopTimes (ms)/VisionTracking")) {
+            robot.vision.pushDetectionsToTracker(drive.follower().pose(), drive.follower().velocity());
+            TrackingControl.getInstance().updatePreview();
+        }
+
+        try (Logger.TimedBlock ignored = Logger.timeMs("LoopTimes (ms)/Telemetry")) {
             updateTelemetry(now, previousLoopStartNs);
         }
     }
@@ -234,11 +228,15 @@ public class MainTeleOp extends OpMode {
             addVelocityTelemetry(pose);
 
             intakeControl.addTelemetry(joinedTelemetry);
+
+            // --- TRACKING CONTROL TELEMETRY ---
+            // Only pull the debug text in this 2Hz block. Math is now handled in loop()
+            joinedTelemetry.addLine(TrackingControl.getInstance().getPathingDebugReport());
+
             panelsText.clear();
             panelsText.addAll(panelsTelemetry.getLines());
             lastTelemetry = now;
         } else {
-            // Each graph update is a telemetry packet. Keep the latest text in it.
             panelsTelemetry.getLines().addAll(panelsText);
         }
         panelsTelemetry.addData("Target RPM", shooter.getTargetRPM());

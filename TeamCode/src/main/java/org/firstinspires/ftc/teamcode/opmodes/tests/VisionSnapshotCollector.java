@@ -17,7 +17,7 @@ import java.util.concurrent.Executors;
 /** Stationary dataset collection; only this OpMode connects to download_snapshots.py. */
 @TeleOp(name = "Vision Snapshot Collector", group = "Tests")
 public class VisionSnapshotCollector extends OpMode {
-    private static final String LAPTOP_IP = "192.168.43.9";
+    private static final String LAPTOP_IP = "192.168.43.73";
     private static final int PORT = 6000;
 
     private Limelight3A limelight;

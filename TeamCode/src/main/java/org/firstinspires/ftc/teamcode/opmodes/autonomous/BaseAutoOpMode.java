@@ -107,7 +107,7 @@ public abstract class BaseAutoOpMode extends OpMode {
                 robot.outtake.setAutonomousAiming(true); // No lead, tighter turret check (see Outtake)
                 robot.toInit();
 
-                TrackingControl.initialize(robot, followerManager, robot.vision);
+                TrackingControl.initialize(robot, followerManager);
             }
             follower.setPose(config.startPose);
             routine = createRoutine(new AutoContext(
@@ -134,10 +134,6 @@ public abstract class BaseAutoOpMode extends OpMode {
 
             Scheduler.execute();
 
-            if (robot != null) {
-                TrackingControl.getInstance().update();
-            }
-
             if (!routineStopped) {
                 try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/Follower")) {
                     followerManager.update();
@@ -156,6 +152,10 @@ public abstract class BaseAutoOpMode extends OpMode {
                 } else if (robot != null) {
                     try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/RobotUpdate")) {
                         robot.update();
+                    }
+                    try (Logger.TimedBlock t = Logger.timeMs("LoopTimes (ms)/VisionTracking")) {
+                        robot.vision.pushDetectionsToTracker(follower.pose(), follower.velocity());
+                        TrackingControl.getInstance().updatePreview();
                     }
                 }
                 logPsiKitData();

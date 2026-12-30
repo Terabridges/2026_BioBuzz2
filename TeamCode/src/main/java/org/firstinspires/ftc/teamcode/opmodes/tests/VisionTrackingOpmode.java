@@ -1,14 +1,19 @@
 package org.firstinspires.ftc.teamcode.opmodes.tests;
 
+import android.annotation.SuppressLint;
+
+import androidx.annotation.Nullable;
+
 import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
-import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.teamcode.autonomous.framework.Alliance;
 import org.firstinspires.ftc.teamcode.control.Control;
 import org.firstinspires.ftc.teamcode.control.drive.DriveHoldTestControl;
 import org.firstinspires.ftc.teamcode.control.intake.IntakeControl;
@@ -17,7 +22,6 @@ import org.firstinspires.ftc.teamcode.pedro.FollowerManager;
 import org.firstinspires.ftc.teamcode.subsystems.Robot;
 import org.firstinspires.ftc.teamcode.subsystems.drive.PedroDrive;
 import org.firstinspires.ftc.teamcode.utility.driveUtility.PoseLogging;
-import org.firstinspires.ftc.teamcode.utility.visionUtility.DetectedBall;
 import org.firstinspires.ftc.teamcode.utility.visionUtility.TrackingControl;
 
 import java.util.ArrayList;
@@ -44,8 +48,13 @@ public class VisionTrackingOpmode extends OpMode {
         follower = followerManager.follower();
         Scheduler.reset();
         robot = new Robot(hardwareMap, telemetry);
-        TrackingControl.initialize(robot, followerManager, robot.vision);
-        visionControl = new VisionControl(robot.vision, gamepad1, gamepad2);
+        robot.vision.setHuskyLensEnabled(false);
+
+        TrackingControl.initialize(robot, followerManager);
+        TrackingControl.getInstance().setGameState(false, Alliance.RED);
+        TrackingControl.getInstance().clearAll();
+
+        visionControl = new VisionControl(robot.vision, follower, gamepad1, gamepad2);
         intakeControl = new IntakeControl(robot.intake, gamepad1);
         driveControl = new DriveHoldTestControl(new PedroDrive(follower), gamepad1);
 
@@ -79,10 +88,14 @@ public class VisionTrackingOpmode extends OpMode {
     public void loop() {
         followerManager.update();
         Scheduler.execute();
+
+        // This updates all subsystems (including pulling the raw Limelight frame)
+        robot.update();
+
+        // This updates your controls (which will now handle pushing the vision data)
         controlsUpdate();
 
-        TrackingControl.getInstance().update();
-        robot.update();
+        TrackingControl.getInstance().updatePreview();
 
         controlsTelemetryUpdate();
         logPsiKitData();
@@ -103,31 +116,51 @@ public class VisionTrackingOpmode extends OpMode {
     }
 
     public void controlsUpdate() {
-        for (Control c: controls) {
+        for (Control c : controls) {
             c.update();
         }
     }
 
+    @SuppressLint("DefaultLocale")
     public void controlsTelemetryUpdate() {
         if (telemetryTimer.milliseconds() > 200) {
-            // 1. Get the target pose once and save it
-            Pose targetPose = robot.vision.getBestClusterPose(follower.pose());
+            Pose targetPose = getTargetPose();
 
-            // 2. Safely check if it exists before trying to read .x() or .y()
+            // 3. Log the distance and pose
             if (targetPose != null) {
                 double distance = Math.hypot(follower.pose().x() - targetPose.x(), follower.pose().y() - targetPose.y());
-                joinedTelemetry.addData("Dist", distance);
-                joinedTelemetry.addData("Target Pose", targetPose);
+
+                // Format the output so it's easy to read on the FTC Dashboard/Driver Station
+                joinedTelemetry.addData("Dist", String.format("%.2f in", distance));
+                joinedTelemetry.addData("Target Pose", String.format("(%.2f, %.2f, %.0f°)",
+                        targetPose.x(), targetPose.y(), Math.toDegrees(targetPose.heading())));
             } else {
                 joinedTelemetry.addData("Dist", "No target visible");
                 joinedTelemetry.addData("Target Pose", "null");
             }
 
-            for (Control c : controls) {
-                c.addTelemetry(joinedTelemetry);
-            }
+//            for (Control c : controls) {
+//                c.addTelemetry(joinedTelemetry);
+//            }
+            visionControl.addTelemetry(joinedTelemetry);
             joinedTelemetry.update();
             telemetryTimer.reset();
         }
+    }
+
+    @Nullable
+    private static Pose getTargetPose() {
+        Pose targetPose = null;
+
+        // 1. Get the live target from Weaver's preview sequence
+        List<Pose> preview = TrackingControl.getInstance().getPreviewSequence();
+        if (preview != null && !preview.isEmpty()) {
+            targetPose = preview.get(0);
+        }
+        // 2. Fallback: if actively auto-fetching, grab it from the active plan
+        else if (TrackingControl.getInstance().activePlan != null) {
+            targetPose = TrackingControl.getInstance().activePlan.stagePose;
+        }
+        return targetPose;
     }
 }
