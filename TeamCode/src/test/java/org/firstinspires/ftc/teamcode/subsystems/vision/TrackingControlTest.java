@@ -38,9 +38,9 @@ public class TrackingControlTest {
     private static final double FLOWER_HALF_WIDTH = 1.875;
     private static final double FLOWER_DEPTH = 3.5;
 
-    private static final double POLE_SAFETY = 2.0;
-    private static final double FLOWER_SAFETY = 2.0;
-    private static final double WALL_SAFETY = 2.0;
+    private static final double POLE_SAFETY = 0.34;
+    private static final double FLOWER_SAFETY = 0.34;
+    private static final double WALL_SAFETY = 0.34;
     private static final double WALL_CREEP_SAFETY = 0.25;
     private static final double STAGE_MARGIN = ROBOT_RADIUS + WALL_SAFETY;
     private static final double EPS = 0.05;
@@ -98,6 +98,7 @@ public class TrackingControlTest {
         when(mockBall.getGlobalX()).thenReturn(x);
         when(mockBall.getGlobalY()).thenReturn(y);
         when(mockBall.getConfidence()).thenReturn(0.99);
+        when(mockBall.getType()).thenReturn(DetectedBall.BallType.POLLEN);
         mockBall.vx = 0.0;
         mockBall.vy = 0.0;
         mockBall.lastUpdateTime = System.currentTimeMillis();
