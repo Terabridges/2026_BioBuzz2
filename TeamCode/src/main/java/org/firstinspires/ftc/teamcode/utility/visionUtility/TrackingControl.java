@@ -64,7 +64,9 @@ public class TrackingControl {
     private static final double ROBOT_HALF_LENGTH_INCHES = Math.max(ROBOT_FRONT_TO_CENTER_INCHES, ROBOT_BACK_TO_CENTER_INCHES);
     private static final double BEZIER_TRIGGER_DISTANCE_INCHES = ROBOT_HALF_LENGTH_INCHES * 2.0; // 17.0 in (one full robot length)
     private static final double ROBOT_HALF_WIDTH_INCHES = 7.23;
-    private static final double ROBOT_RADIUS_INCHES = Math.max(ROBOT_HALF_LENGTH_INCHES, ROBOT_HALF_WIDTH_INCHES);
+
+    // FIX: Define true diagonal for safe obstacle padding
+    private static final double ROBOT_CORNER_RADIUS_INCHES = Math.hypot(ROBOT_HALF_LENGTH_INCHES, ROBOT_HALF_WIDTH_INCHES);
 
     private static final double BAR_HALF_THICKNESS_INCHES = 1.0;
     private static final double FLOWER_HALF_WIDTH_INCHES = 1.875;
@@ -72,20 +74,21 @@ public class TrackingControl {
     public static final double BALL_RADIUS_INCHES = 2.5;
 
     // Safety margins
-    private static final double STRAIGHT_POLE_SAFETY_INCHES = 2.0;
-    private static final double FLOWER_SAFETY_INCHES = 2.0;
-    private static final double WALL_SAFETY_INCHES = 2.0;
+    private static final double STRAIGHT_POLE_SAFETY_INCHES = 0.34; // Sums to 11.5 with corner radius
+    private static final double FLOWER_SAFETY_INCHES = 0.34;
+    private static final double WALL_SAFETY_INCHES = 0.34;
     private static final double WALL_CREEP_SAFETY_INCHES = 0.25;
-    private static final double ZONE_MARGIN_INCHES = 2.0;
+    private static final double ZONE_MARGIN_INCHES = 0.5;
 
-    public static final double MIDFIELD_LINE_SAFETY_INCHES = 0.1;
+    public static final double MIDFIELD_LINE_SAFETY_INCHES = 0.34;
     public static final double MIDFIELD_LINE_HALF_THICKNESS_INCHES = 0.5;
     public static final double MIDFIELD_X_INCHES = 72.0;
-    public static final double MIDFIELD_LINE_CLEARANCE_INCHES = ROBOT_RADIUS_INCHES + MIDFIELD_LINE_SAFETY_INCHES;
 
-    private static final double WALL_STAGE_CLEARANCE_INCHES = ROBOT_RADIUS_INCHES + WALL_SAFETY_INCHES;
-    private static final double POLE_STAGE_CLEARANCE_INCHES = ROBOT_RADIUS_INCHES + STRAIGHT_POLE_SAFETY_INCHES;
-    private static final double FLOWER_STAGE_CLEARANCE_INCHES = ROBOT_RADIUS_INCHES + FLOWER_SAFETY_INCHES;
+    // FIX: All stage clearances now use circumscribed corner radius (~11.16") so robot can spin anywhere it stages
+    public static final double MIDFIELD_LINE_CLEARANCE_INCHES = ROBOT_CORNER_RADIUS_INCHES + MIDFIELD_LINE_SAFETY_INCHES;
+    private static final double WALL_STAGE_CLEARANCE_INCHES = ROBOT_CORNER_RADIUS_INCHES + WALL_SAFETY_INCHES;
+    private static final double POLE_STAGE_CLEARANCE_INCHES = ROBOT_CORNER_RADIUS_INCHES + STRAIGHT_POLE_SAFETY_INCHES;
+    private static final double FLOWER_STAGE_CLEARANCE_INCHES = ROBOT_CORNER_RADIUS_INCHES + FLOWER_SAFETY_INCHES;
 
     private static final double CORNER_SQUARE_UP_ZONE_INCHES = WALL_STAGE_CLEARANCE_INCHES + ZONE_MARGIN_INCHES;
     private static final double CORNER_WALL_TIE_TOLERANCE_INCHES = 2.0;
@@ -110,7 +113,7 @@ public class TrackingControl {
     private static final double CAMERA_MIN_RANGE_INCHES = 20.0;
     private static final long FOV_GRACE_PERIOD_MS = 1500;
 
-    private static final long PREVIEW_INTERVAL_MS = 250; // Update Weaver preview at 4Hz
+    private static final long PREVIEW_INTERVAL_MS = 250;
     private static final Object WEAVER_LOCK = new Object();
 
 
@@ -120,8 +123,8 @@ public class TrackingControl {
 
     public static class ApproachPlan {
         public final Pose stagePose;
-        public final Pose controlPose; // Added for Bezier curves
-        public final Pose sweepPose;   // Added for flush wall alignment
+        public final Pose controlPose;
+        public final Pose sweepPose;
         public final Pose creepPose;
         public final boolean needsSweep;
         public final boolean needsCreep;
@@ -209,12 +212,12 @@ public class TrackingControl {
         final double clearanceInches;
         final PolygonZone weaverZone;
 
-        StaticObstacleZone(double physMinX, double physMaxX, double physMinY, double physMaxY, double safetyMarginInches) {
+        StaticObstacleZone(double physMinX, double physMaxX, double physMinY, double physMaxY, double fullClearanceInches) {
             this.physMinX = physMinX;
             this.physMaxX = physMaxX;
             this.physMinY = physMinY;
             this.physMaxY = physMaxY;
-            this.clearanceInches = ROBOT_RADIUS_INCHES + safetyMarginInches;
+            this.clearanceInches = fullClearanceInches;
 
             this.mathMinX = physMinX - clearanceInches;
             this.mathMaxX = physMaxX + clearanceInches;
@@ -246,7 +249,7 @@ public class TrackingControl {
             minY = Math.min(anchor.y(), yEnd);
             maxY = Math.max(anchor.y(), yEnd);
         }
-        return new StaticObstacleZone(minX, maxX, minY, maxY, FLOWER_SAFETY_INCHES);
+        return new StaticObstacleZone(minX, maxX, minY, maxY, FLOWER_STAGE_CLEARANCE_INCHES);
     }
 
     private static StaticObstacleZone[] combineStaticObstacles(StaticObstacleZone[] a, StaticObstacleZone[] b) {
@@ -274,10 +277,10 @@ public class TrackingControl {
     );
     private static final PoleRect[] POLES = {RED_POLE_RECT, BLUE_POLE_RECT};
 
-    private static final StaticObstacleZone WALL_BOTTOM = new StaticObstacleZone(-10, FIELD_SIZE_INCHES + 10, -10, 0, WALL_SAFETY_INCHES);
-    private static final StaticObstacleZone WALL_TOP = new StaticObstacleZone(-10, FIELD_SIZE_INCHES + 10, FIELD_SIZE_INCHES, FIELD_SIZE_INCHES + 10, WALL_SAFETY_INCHES);
-    private static final StaticObstacleZone WALL_LEFT = new StaticObstacleZone(-10, 0, 0, FIELD_SIZE_INCHES, WALL_SAFETY_INCHES);
-    private static final StaticObstacleZone WALL_RIGHT = new StaticObstacleZone(FIELD_SIZE_INCHES, FIELD_SIZE_INCHES + 10, 0, FIELD_SIZE_INCHES, WALL_SAFETY_INCHES);
+    private static final StaticObstacleZone WALL_BOTTOM = new StaticObstacleZone(-10, FIELD_SIZE_INCHES + 10, -10, 0, WALL_STAGE_CLEARANCE_INCHES);
+    private static final StaticObstacleZone WALL_TOP = new StaticObstacleZone(-10, FIELD_SIZE_INCHES + 10, FIELD_SIZE_INCHES, FIELD_SIZE_INCHES + 10, WALL_STAGE_CLEARANCE_INCHES);
+    private static final StaticObstacleZone WALL_LEFT = new StaticObstacleZone(-10, 0, 0, FIELD_SIZE_INCHES, WALL_STAGE_CLEARANCE_INCHES);
+    private static final StaticObstacleZone WALL_RIGHT = new StaticObstacleZone(FIELD_SIZE_INCHES, FIELD_SIZE_INCHES + 10, 0, FIELD_SIZE_INCHES, WALL_STAGE_CLEARANCE_INCHES);
     private static final StaticObstacleZone[] WALLS = {WALL_BOTTOM, WALL_TOP, WALL_LEFT, WALL_RIGHT};
 
     private static final StaticObstacleZone[] FLOWERS = {
@@ -293,7 +296,7 @@ public class TrackingControl {
             MIDFIELD_X_INCHES - MIDFIELD_LINE_HALF_THICKNESS_INCHES,
             MIDFIELD_X_INCHES + MIDFIELD_LINE_HALF_THICKNESS_INCHES,
             -10.0, FIELD_SIZE_INCHES + 10.0,
-            MIDFIELD_LINE_SAFETY_INCHES
+            MIDFIELD_LINE_CLEARANCE_INCHES
     );
     private static final StaticObstacleZone[] MIDFIELD_LINES = {FULL_MIDFIELD_LINE};
 
@@ -835,19 +838,19 @@ public class TrackingControl {
             Path safeTransitPath = null;
             if (convertedPath != null) {
                 activeSafePaths.add(convertedPath);
-                safeTransitPath = convertedPath.constant(approach.stagePose);
+                safeTransitPath = convertedPath.facingPoint(targetPose);
             } else {
-                java.util.List<Path> parsed = extractWeaverPaths(activeWeaverDebug, transitStart.heading(), approach.stagePose.heading());
+                java.util.List<Path> parsed = extractWeaverPaths(
+                        activeWeaverDebug,
+                        transitStart.heading(),
+                        approach.stagePose.heading()
+                );
+
                 activeSafePaths.addAll(parsed);
                 if (!activeSafePaths.isEmpty()) {
-                    safeTransitPath = Paths.path(activeSafePaths.toArray(new Path[0])).constant(approach.stagePose);
+                    safeTransitPath = Paths.path(activeSafePaths.toArray(new Path[0]))
+                            .facingPoint(targetPose);
                 }
-            }
-
-            // Transit alignment logic
-            if (safeTransitPath != null) {
-                // Because stagePose is now strictly orthogonal, we hold that heading entirely
-                safeTransitPath = safeTransitPath.constant(approach.stagePose);
             }
 
             final boolean[] captured = {false};
@@ -869,7 +872,7 @@ public class TrackingControl {
             Command gapExitCommand = instant(() -> {});
             if (exitPose != null) {
                 Path exitPath = Paths.line(currentPose, exitPose)
-                        .constant(exitPose)
+                        .constant(currentPose.heading())
                         .with(Constants.foresightConfig.maxPathSpeed.at(0.7));
                 gapExitCommand = withStallGuard(
                         follow(this.follower, exitPath),
@@ -899,38 +902,28 @@ public class TrackingControl {
             double[] safeBite = computeSafeCreep(mainEndPose.x(), mainEndPose.y(), biteX, biteY, mainEndPose.heading());
             Pose finalBitePose = new Pose(safeBite[0], safeBite[1], mainEndPose.heading());
 
-            // Final bite alignment logic
             Command finalBiteCommand = instant(() -> {});
             if (Math.hypot(safeBite[0] - mainEndPose.x(), safeBite[1] - mainEndPose.y()) > 0.1) {
-                Path finalBitePath = Paths.line(mainEndPose, finalBitePose);
-
-                if (!approach.needsSweep) {
-                    // Lock orthogonal during the bite for ALL non-Bezier approaches (including DIRECT_STAGE)
-                    finalBitePath = finalBitePath.constant(approach.stagePose.heading())
-                            .with(Constants.foresightConfig.maxPathSpeed.at(0.2));
-                } else {
-                    // Sweep locks onto target for the final flush push
-                    finalBitePath = finalBitePath.facingPoint(targetPose)
-                            .with(Constants.foresightConfig.maxPathSpeed.at(0.2));
-                }
+                Path finalBitePath = Paths.line(mainEndPose, finalBitePose)
+                        .constant(approach.stagePose.heading())
+                        .with(Constants.foresightConfig.maxPathSpeed.at(0.2));
 
                 finalBiteCommand = follow(this.follower, finalBitePath);
             }
 
             if (approach.needsSweep) {
                 Path sweepInPath = Paths.curve(approach.stagePose, approach.controlPose, approach.sweepPose)
-                        .constant(approach.stagePose) // Keep constant alignment along the wall
+                        .constant(approach.stagePose.heading())
                         .with(Constants.foresightConfig.maxPathSpeed.at(0.45));
 
                 Path finalCreepPath = Paths.line(approach.sweepPose, approach.creepPose)
-                        .facingPoint(targetPose) // <-- Lock heading onto the ball for the flush push
+                        .constant(approach.stagePose.heading())
                         .with(Constants.foresightConfig.maxPathSpeed.at(0.3));
 
-                // Back straight out of the intake, then reverse along the Bezier corridor
                 Path backOutPath = Paths.path(
                         Paths.line(approach.creepPose, approach.sweepPose),
                         Paths.curve(approach.sweepPose, approach.controlPose, approach.stagePose)
-                ).constant(approach.stagePose);
+                ).constant(approach.stagePose.heading());
 
                 activeCreepInPath = sweepInPath;
                 activeBackOutPath = backOutPath;
@@ -963,13 +956,12 @@ public class TrackingControl {
                         finishAndLoop
                 );
             } else if (approach.needsCreep) {
-                // Creep alignment logic
                 Path creepInPath = Paths.line(approach.stagePose, approach.creepPose)
-                        .constant(approach.stagePose.heading()) // <-- Lock orthogonal heading
+                        .constant(approach.stagePose.heading())
                         .with(Constants.foresightConfig.maxPathSpeed.at(0.4));
 
                 Path backOutPath = Paths.line(approach.creepPose, approach.stagePose)
-                        .constant(approach.stagePose);
+                        .constant(approach.stagePose.heading());
 
                 activeCreepInPath = creepInPath;
                 activeBackOutPath = backOutPath;
@@ -1121,6 +1113,14 @@ public class TrackingControl {
         double px = clamp(ballX + (predVx * predictionTime), BALL_RADIUS_INCHES, FIELD_SIZE_INCHES - BALL_RADIUS_INCHES);
         double py = clamp(ballY + (predVy * predictionTime), BALL_RADIUS_INCHES, FIELD_SIZE_INCHES - BALL_RADIUS_INCHES);
 
+        // Midfield gap logic for narrow transit fetches
+        if (midfieldObstacleEnabled) {
+            ApproachPlan corridorPlan = tryBuildMidfieldCorridorPlan(from, px, py);
+            if (corridorPlan != null) {
+                return corridorPlan;
+            }
+        }
+
         double dx = px - from.x();
         double dy = py - from.y();
         double dist = Math.hypot(dx, dy);
@@ -1129,7 +1129,6 @@ public class TrackingControl {
         double distToYWall = Math.min(py, FIELD_SIZE_INCHES - py);
         boolean nearWall = distToXWall < 15.0 || distToYWall < 15.0;
 
-        // If near a wall, square up to the closest wall. Otherwise, point straight at the ball.
         double ux, uy;
         if (nearWall) {
             if (distToXWall < distToYWall) {
@@ -1203,12 +1202,7 @@ public class TrackingControl {
                 }
             }
 
-            // ==========================================
-            // OPEN SPACE / WALL CLAMP CREEP BLOCK
-            // ==========================================
             double heading = Math.atan2(uy, ux) + INTAKE_HEADING_OFFSET_RAD;
-
-            // Apply a short 4-inch creep only for balls near walls; open space gets 0 creep
             double wallCreepDistance = nearWall ? 4.0 : 0.0;
             double activeStandoff = INTAKE_STANDOFF_INCHES + wallCreepDistance;
 
@@ -1228,7 +1222,6 @@ public class TrackingControl {
             double maxShift = ROBOT_HALF_WIDTH_INCHES - 0.5;
             boolean foundClear = false;
 
-            // Calculate perpendicular shift axis mathematically so diagonal vectors shift perfectly
             double perpX = -uy;
             double perpY = ux;
 
@@ -1279,7 +1272,7 @@ public class TrackingControl {
                 if (isStagePoseNotOutsideAllObstacles(bestStageX, bestStageY)) {
                     System.out.printf(java.util.Locale.US,
                             "CULLED normal: ball=(%.1f,%.1f) stage=(%.1f,%.1f) r=%.2f%n",
-                            px, py, bestStageX, bestStageY, ROBOT_RADIUS_INCHES);
+                            px, py, bestStageX, bestStageY, ROBOT_CORNER_RADIUS_INCHES);
                     Pose fallback = new Pose(bestStageX, bestStageY, from.heading());
                     return new ApproachPlan(fallback, fallback, false, false);
                 }
@@ -1351,9 +1344,6 @@ public class TrackingControl {
         stageX = stageCoords[0];
         stageY = stageCoords[1];
 
-        // ==========================================
-        // POLE CONFLICT CREEP BLOCK
-        // ==========================================
         double heading = Math.atan2(creepDirY, creepDirX) + INTAKE_HEADING_OFFSET_RAD;
 
         double fieldMin = WALL_STAGE_CLEARANCE_INCHES + ZONE_MARGIN_INCHES;
@@ -1416,7 +1406,7 @@ public class TrackingControl {
             if (isStagePoseNotOutsideAllObstacles(bestStageX, bestStageY)) {
                 System.out.printf(java.util.Locale.US,
                         "CULLED pole: ball=(%.1f,%.1f) stage=(%.1f,%.1f) r=%.2f%n",
-                        px, py, bestStageX, bestStageY, ROBOT_RADIUS_INCHES);
+                        px, py, bestStageX, bestStageY, ROBOT_CORNER_RADIUS_INCHES);
                 Pose fallback = new Pose(bestStageX, bestStageY, from.heading());
                 return new ApproachPlan(fallback, fallback, false, false);
             }
@@ -1568,6 +1558,120 @@ public class TrackingControl {
         return new ApproachPlan(stagePose, controlPose, sweepPose, creepPose, true, true, true);
     }
 
+    private ApproachPlan tryBuildMidfieldCorridorPlan(Pose from, double px, double py) {
+        if (!midfieldObstacleEnabled) return null;
+
+        double halfWidth = ROBOT_HALF_WIDTH_INCHES;
+        double halfLength = ROBOT_HALF_LENGTH_INCHES;
+        double sideSafety = Math.max(Math.max(STRAIGHT_POLE_SAFETY_INCHES, MIDFIELD_LINE_SAFETY_INCHES), 0.5);
+        double fieldMin = WALL_STAGE_CLEARANCE_INCHES + ZONE_MARGIN_INCHES;
+        double fieldMax = FIELD_SIZE_INCHES - WALL_STAGE_CLEARANCE_INCHES - ZONE_MARGIN_INCHES;
+
+        for (PoleRect pole : POLES) {
+            for (StaticObstacleZone line : MIDFIELD_LINES) {
+                boolean poleIsLeft = pole.physMaxX < line.physMinX;
+                boolean poleIsRight = pole.physMinX > line.physMaxX;
+                if (!poleIsLeft && !poleIsRight) continue;
+
+                double gapMinX = poleIsLeft ? pole.physMaxX : line.physMaxX;
+                double gapMaxX = poleIsLeft ? line.physMinX : pole.physMinX;
+
+                if (px < gapMinX || px > gapMaxX) continue;
+                double poleClear = POLE_STAGE_CLEARANCE_INCHES;
+                double lineClear = line.clearanceInches;
+                double blockedMinY = pole.physMinY - poleClear - ZONE_MARGIN_INCHES;
+                double blockedMaxY = pole.physMaxY + poleClear + ZONE_MARGIN_INCHES;
+                if (py < blockedMinY || py > blockedMaxY) continue;
+
+                double minCorridorX = gapMinX + halfWidth + sideSafety;
+                double maxCorridorX = gapMaxX - halfWidth - sideSafety;
+                if (minCorridorX > maxCorridorX) continue;
+
+                double corridorX = clamp(px, minCorridorX, maxCorridorX);
+
+                double stageX;
+                if (poleIsLeft) {
+                    double maxSafeStageX = line.physMinX - lineClear - ZONE_MARGIN_INCHES;
+                    if (minCorridorX > maxSafeStageX) continue;
+                    stageX = clamp(corridorX, minCorridorX, maxSafeStageX);
+                } else {
+                    double minSafeStageX = line.physMaxX + lineClear + ZONE_MARGIN_INCHES;
+                    if (minSafeStageX > maxCorridorX) continue;
+                    stageX = clamp(corridorX, minSafeStageX, maxCorridorX);
+                }
+
+                double poleCenterY = (pole.physMinY + pole.physMaxY) / 2.0;
+                double preferredDir = (py <= poleCenterY) ? 1.0 : -1.0;
+
+                for (double dirY : new double[]{preferredDir, -preferredDir}) {
+                    double sweepAngle = (dirY > 0) ? (Math.PI / 2.0) : (-Math.PI / 2.0);
+                    double heading = sweepAngle + INTAKE_HEADING_OFFSET_RAD;
+
+                    double edgeStageY = (dirY > 0) ? blockedMinY : blockedMaxY;
+                    double rawCreepY = py - dirY * INTAKE_STANDOFF_INCHES;
+
+                    double stageY = (dirY > 0)
+                            ? Math.min(edgeStageY, rawCreepY)
+                            : Math.max(edgeStageY, rawCreepY);
+                    stageY = clamp(stageY, fieldMin, fieldMax);
+
+                    if (isStagePoseNotOutsideAllObstacles(stageX, stageY)) continue;
+
+                    double slideDist = Math.abs(corridorX - stageX);
+                    boolean needsSlide = slideDist > 0.1;
+                    if (needsSlide) {
+                        boolean slideClear = true;
+                        int slideSamples = Math.max(4, (int) Math.ceil(slideDist / 0.5));
+                        for (int i = 0; i <= slideSamples; i++) {
+                            double t = (double) i / slideSamples;
+                            double sx = stageX + t * (corridorX - stageX);
+                            if (!isRobotBoxClear(sx, stageY, halfWidth, halfLength)) {
+                                slideClear = false;
+                                break;
+                            }
+                        }
+                        if (!slideClear) continue;
+                    }
+
+                    double targetCreepY = (dirY > 0)
+                            ? Math.max(stageY, rawCreepY)
+                            : Math.min(stageY, rawCreepY);
+
+                    double[] safeCreep = computeSafeCreep(corridorX, stageY, corridorX, targetCreepY, sweepAngle);
+                    double actualCreepY = safeCreep[1];
+
+                    boolean creepClear = true;
+                    double creepDist = Math.abs(actualCreepY - stageY);
+                    int creepSamples = Math.max(4, (int) Math.ceil(creepDist / 1.0));
+                    for (int i = 0; i <= creepSamples; i++) {
+                        double t = (double) i / creepSamples;
+                        double cy = stageY + t * (actualCreepY - stageY);
+                        if (!isRobotBoxClear(corridorX, cy, halfWidth, halfLength)) {
+                            creepClear = false;
+                            break;
+                        }
+                    }
+                    if (!creepClear) continue;
+
+                    if (Math.abs(actualCreepY - targetCreepY) > 3.0) continue;
+
+                    Pose stagePose = new Pose(stageX, stageY, heading);
+                    Pose creepPose = new Pose(corridorX, actualCreepY, heading);
+
+                    if (needsSlide) {
+                        Pose controlPose = new Pose((stageX + corridorX) / 2.0, stageY);
+                        Pose alignPose = new Pose(corridorX, stageY, heading);
+                        return new ApproachPlan(stagePose, controlPose, alignPose, creepPose, true, true, true);
+                    }
+
+                    boolean needsCreep = creepDist > MIN_CREEP_INCHES;
+                    return new ApproachPlan(stagePose, needsCreep ? creepPose : stagePose, needsCreep, true);
+                }
+            }
+        }
+        return null;
+    }
+
 
     // =========================================================================
     // 9. LOW-LEVEL GEOMETRY UTILITIES
@@ -1603,6 +1707,56 @@ public class TrackingControl {
                     sx = pushed[0];
                     sy = pushed[1];
                     changed = true;
+                }
+            }
+
+            if (includePoles && midfieldObstacleEnabled) {
+                for (PoleRect pole : POLES) {
+                    double pMinX = pole.physMinX - poleClearance;
+                    double pMaxX = pole.physMaxX + poleClearance;
+                    double pMinY = pole.physMinY - poleClearance;
+                    double pMaxY = pole.physMaxY + poleClearance;
+
+                    if (sx <= pMinX || sx >= pMaxX || sy <= pMinY || sy >= pMaxY) continue;
+
+                    for (StaticObstacleZone line : MIDFIELD_LINES) {
+                        double lineClearance = line.clearanceInches + ZONE_MARGIN_INCHES;
+                        double lMinX = line.physMinX - lineClearance;
+                        double lMaxX = line.physMaxX + lineClearance;
+                        double lMinY = line.physMinY - lineClearance;
+                        double lMaxY = line.physMaxY + lineClearance;
+
+                        if (sx < lMinX || sx > lMaxX || sy < lMinY || sy > lMaxY) continue;
+
+                        boolean onLeftSide = sx <= (lMinX + lMaxX) / 2.0;
+                        double unionX = onLeftSide ? Math.min(pMinX, lMinX) : Math.max(pMaxX, lMaxX);
+                        double exitLineX = onLeftSide ? lMinX : lMaxX;
+
+                        double bestDist = Double.MAX_VALUE;
+                        double bestX = sx;
+                        double bestY = sy;
+
+                        if (unionX >= fieldMin && unionX <= fieldMax) {
+                            double d = Math.abs(sx - unionX);
+                            if (d < bestDist) { bestDist = d; bestX = unionX; bestY = sy; }
+                        }
+                        if (exitLineX >= fieldMin && exitLineX <= fieldMax) {
+                            if (pMinY >= fieldMin) {
+                                double d = Math.hypot(exitLineX - sx, sy - pMinY);
+                                if (d < bestDist) { bestDist = d; bestX = exitLineX; bestY = pMinY; }
+                            }
+                            if (pMaxY <= fieldMax) {
+                                double d = Math.hypot(exitLineX - sx, pMaxY - sy);
+                                if (d < bestDist) { bestDist = d; bestX = exitLineX; bestY = pMaxY; }
+                            }
+                        }
+
+                        if (bestX != sx || bestY != sy) {
+                            sx = bestX;
+                            sy = bestY;
+                            changed = true;
+                        }
+                    }
                 }
             }
 
@@ -1775,25 +1929,25 @@ public class TrackingControl {
         return null;
     }
 
-    private PolygonZone getDynamicZone(double physMinX, double physMaxX, double physMinY, double physMaxY, double fullClearance, Pose currentPose, PolygonZone cachedZone) {
+    private PolygonZone getDynamicZone(double physMinX, double physMaxX, double physMinY, double physMaxY,
+                                       double fullClearance, Pose currentPose, PolygonZone cachedZone) {
         if (!isInsideRect(currentPose.x(), currentPose.y(),
                 physMinX - fullClearance, physMaxX + fullClearance,
                 physMinY - fullClearance, physMaxY + fullClearance)) {
-            return cachedZone;
+            return (cachedZone != null) ? cachedZone : new PolygonZone(
+                    new Point(physMinX - fullClearance, physMinY - fullClearance),
+                    new Point(physMaxX + fullClearance, physMinY - fullClearance),
+                    new Point(physMaxX + fullClearance, physMaxY + fullClearance),
+                    new Point(physMinX - fullClearance, physMaxY + fullClearance)
+            );
         }
 
-        double tempClearance = ROBOT_RADIUS_INCHES;
-        if (isInsideRect(currentPose.x(), currentPose.y(),
-                physMinX - tempClearance, physMaxX + tempClearance,
-                physMinY - tempClearance, physMaxY + tempClearance)) {
-
-            double distLeft   = physMinX - currentPose.x();
-            double distRight  = currentPose.x() - physMaxX;
-            double distBottom = physMinY - currentPose.y();
-            double distTop    = currentPose.y() - physMaxY;
-            double distToBox  = Math.max(Math.max(distLeft, distRight), Math.max(distBottom, distTop));
-            tempClearance = Math.max(0.1, distToBox - 0.1);
-        }
+        double distLeft   = physMinX - currentPose.x();
+        double distRight  = currentPose.x() - physMaxX;
+        double distBottom = physMinY - currentPose.y();
+        double distTop    = currentPose.y() - physMaxY;
+        double distToBox  = Math.max(Math.max(distLeft, distRight), Math.max(distBottom, distTop));
+        double tempClearance = Math.max(0.1, Math.min(fullClearance, distToBox - 0.1));
 
         return new PolygonZone(
                 new Point(physMinX - tempClearance, physMinY - tempClearance),
@@ -1805,12 +1959,22 @@ public class TrackingControl {
 
     private List<PolygonZone> buildActiveObstacles(Pose currentPose) {
         List<PolygonZone> activeObstacles = new ArrayList<>();
-        for (PoleRect pole : POLES) activeObstacles.add(getDynamicZone(pole.physMinX, pole.physMaxX, pole.physMinY, pole.physMaxY, POLE_STAGE_CLEARANCE_INCHES, currentPose, pole.weaverZone));
-        for (StaticObstacleZone zone : ALL_STATIC_OBSTACLES) activeObstacles.add(getDynamicZone(zone.physMinX, zone.physMaxX, zone.physMinY, zone.physMaxY, zone.clearanceInches, currentPose, zone.weaverZone));
 
+        for (PoleRect pole : POLES) {
+            activeObstacles.add(getDynamicZone(
+                    pole.physMinX, pole.physMaxX, pole.physMinY, pole.physMaxY,
+                    POLE_STAGE_CLEARANCE_INCHES, currentPose, pole.weaverZone));
+        }
+        for (StaticObstacleZone zone : ALL_STATIC_OBSTACLES) {
+            activeObstacles.add(getDynamicZone(
+                    zone.physMinX, zone.physMaxX, zone.physMinY, zone.physMaxY,
+                    zone.clearanceInches, currentPose, zone.weaverZone));
+        }
         if (midfieldObstacleEnabled) {
             for (StaticObstacleZone line : MIDFIELD_LINES) {
-                activeObstacles.add(getDynamicZone(line.physMinX, line.physMaxX, line.physMinY, line.physMaxY, line.clearanceInches, currentPose, line.weaverZone));
+                activeObstacles.add(getDynamicZone(
+                        line.physMinX, line.physMaxX, line.physMinY, line.physMaxY,
+                        line.clearanceInches, currentPose, line.weaverZone));
             }
         }
         return activeObstacles;
@@ -1818,6 +1982,8 @@ public class TrackingControl {
 
     private Pose computeGapExitPose(Pose currentPose, Pose stagePose) {
         if (RED_POLE_RECT == null || BLUE_POLE_RECT == null) return null;
+
+        double exitClearance = Math.max(GAP_EXIT_CLEARANCE_INCHES, POLE_STAGE_CLEARANCE_INCHES + ZONE_MARGIN_INCHES);
 
         double redCenterX  = (RED_POLE_RECT.physMinX + RED_POLE_RECT.physMaxX) / 2.0;
         double blueCenterX = (BLUE_POLE_RECT.physMinX + BLUE_POLE_RECT.physMaxX) / 2.0;
@@ -1833,14 +1999,25 @@ public class TrackingControl {
             double spanMaxY = Math.max(RED_POLE_RECT.physMaxY, BLUE_POLE_RECT.physMaxY);
 
             boolean inGapX = currentPose.x() >= gapMinX && currentPose.x() <= gapMaxX;
-            boolean inGapY = currentPose.y() >= (spanMinY - GAP_EXIT_CLEARANCE_INCHES)
-                    && currentPose.y() <= (spanMaxY + GAP_EXIT_CLEARANCE_INCHES);
-            boolean targetLeavesGap = stagePose.y() < spanMinY || stagePose.y() > spanMaxY;
+            boolean inGapY = currentPose.y() >= (spanMinY - exitClearance)
+                    && currentPose.y() <= (spanMaxY + exitClearance);
+            boolean targetLeavesGap = stagePose.y() < spanMinY || stagePose.y() > spanMaxY
+                    || stagePose.x() < gapMinX || stagePose.x() > gapMaxX;
 
             if (inGapX && inGapY && targetLeavesGap) {
-                double exitY = (stagePose.y() >= currentPose.y())
-                        ? spanMaxY + GAP_EXIT_CLEARANCE_INCHES
-                        : spanMinY - GAP_EXIT_CLEARANCE_INCHES;
+                double topExitY = spanMaxY + exitClearance;
+                double botExitY = spanMinY - exitClearance;
+                double exitY;
+                if (stagePose.y() > spanMaxY) {
+                    exitY = topExitY;
+                } else if (stagePose.y() < spanMinY) {
+                    exitY = botExitY;
+                } else {
+                    double topCost = Math.abs(topExitY - currentPose.y()) + Math.abs(stagePose.y() - topExitY);
+                    double botCost = Math.abs(botExitY - currentPose.y()) + Math.abs(stagePose.y() - botExitY);
+                    exitY = (topCost <= botCost) ? topExitY : botExitY;
+                }
+
                 double[] safe = clampToSafeStageArea(currentPose.x(), exitY, true);
                 if (Math.hypot(safe[0] - currentPose.x(), safe[1] - currentPose.y()) > 0.75) {
                     return new Pose(safe[0], safe[1], currentPose.heading());
@@ -1853,14 +2030,25 @@ public class TrackingControl {
             double spanMaxX = Math.max(RED_POLE_RECT.physMaxX, BLUE_POLE_RECT.physMaxX);
 
             boolean inGapY = currentPose.y() >= gapMinY && currentPose.y() <= gapMaxY;
-            boolean inGapX = currentPose.x() >= (spanMinX - GAP_EXIT_CLEARANCE_INCHES)
-                    && currentPose.x() <= (spanMaxX + GAP_EXIT_CLEARANCE_INCHES);
-            boolean targetLeavesGap = stagePose.x() < spanMinX || stagePose.x() > spanMaxX;
+            boolean inGapX = currentPose.x() >= (spanMinX - exitClearance)
+                    && currentPose.x() <= (spanMaxX + exitClearance);
+            boolean targetLeavesGap = stagePose.x() < spanMinX || stagePose.x() > spanMaxX
+                    || stagePose.y() < gapMinY || stagePose.y() > gapMaxY;
 
             if (inGapX && inGapY && targetLeavesGap) {
-                double exitX = (stagePose.x() >= currentPose.x())
-                        ? spanMaxX + GAP_EXIT_CLEARANCE_INCHES
-                        : spanMinX - GAP_EXIT_CLEARANCE_INCHES;
+                double rightExitX = spanMaxX + exitClearance;
+                double leftExitX = spanMinX - exitClearance;
+                double exitX;
+                if (stagePose.x() > spanMaxX) {
+                    exitX = rightExitX;
+                } else if (stagePose.x() < spanMinX) {
+                    exitX = leftExitX;
+                } else {
+                    double rightCost = Math.abs(rightExitX - currentPose.x()) + Math.abs(stagePose.x() - rightExitX);
+                    double leftCost = Math.abs(leftExitX - currentPose.x()) + Math.abs(stagePose.x() - leftExitX);
+                    exitX = (rightCost <= leftCost) ? rightExitX : leftExitX;
+                }
+
                 double[] safe = clampToSafeStageArea(exitX, currentPose.y(), true);
                 if (Math.hypot(safe[0] - currentPose.x(), safe[1] - currentPose.y()) > 0.75) {
                     return new Pose(safe[0], safe[1], currentPose.heading());
@@ -1870,64 +2058,13 @@ public class TrackingControl {
         return null;
     }
 
-    private List<Path> extractWeaverPaths(String weaverDebug, double startHeadingRad, double endHeadingRad) {
-        List<Path> generatedPaths = new ArrayList<>();
-        List<double[]> pts = new ArrayList<>();
-
-        if (weaverDebug == null || weaverDebug.isEmpty()) return generatedPaths;
-        int startIdx = weaverDebug.indexOf("controlPoints=[");
-        if (startIdx == -1) return generatedPaths;
-        int endIdx = weaverDebug.indexOf("]", startIdx);
-        if (endIdx == -1) return generatedPaths;
-        String controlPointsStr = weaverDebug.substring(startIdx, endIdx);
-
-        java.util.regex.Pattern p = java.util.regex.Pattern.compile("Point\\(x=([\\d.eE+-]+),\\s*y=([\\d.eE+-]+)");
-        java.util.regex.Matcher m = p.matcher(controlPointsStr);
-        while (m.find()) pts.add(new double[]{ Double.parseDouble(Objects.requireNonNull(m.group(1))), Double.parseDouble(Objects.requireNonNull(m.group(2))) });
-
-        if (pts.isEmpty()) return generatedPaths;
-
-        if ((pts.size() - 1) % 3 == 0 && pts.size() >= 4) {
-            int numCurves = (pts.size() - 1) / 3;
-            double delta = endHeadingRad - startHeadingRad;
-
-            for (int i = 0; i < numCurves; i++) {
-                int idx = i * 3;
-                double h1 = startHeadingRad + delta * ((double) i / numCurves);
-                double h2 = startHeadingRad + delta * ((double) (i + 1) / numCurves);
-                generatedPaths.add(Paths.curve(
-                        new Pose(pts.get(idx)[0], pts.get(idx)[1], h1),
-                        new Pose(pts.get(idx + 1)[0], pts.get(idx + 1)[1]),
-                        new Pose(pts.get(idx + 2)[0], pts.get(idx + 2)[1]),
-                        new Pose(pts.get(idx + 3)[0], pts.get(idx + 3)[1], h2)
-                ));
-            }
-        } else {
-            for (int i = 0; i < pts.size() - 1; i++) {
-                double headingA = (i == 0) ? startHeadingRad : 0.0;
-                double headingB = (i == pts.size() - 2) ? endHeadingRad : 0.0;
-
-                Pose pA = new Pose(pts.get(i)[0], pts.get(i)[1], headingA);
-                Pose pB = new Pose(pts.get(i + 1)[0], pts.get(i + 1)[1], headingB);
-
-                if (Math.hypot(pB.x() - pA.x(), pB.y() - pA.y()) > 0.1) {
-                    generatedPaths.add(Paths.line(pA, pB));
-                }
-            }
-        }
-
-        return generatedPaths;
-    }
-
     private static boolean isNearCornerOrFlower(double x, double y, double thresholdInches) {
-        // Nearest of the four field corners
         double cornerDx = Math.min(x, FIELD_SIZE_INCHES - x);
         double cornerDy = Math.min(y, FIELD_SIZE_INCHES - y);
         if (Math.hypot(cornerDx, cornerDy) < thresholdInches) {
             return true;
         }
 
-        // Nearest edge/corner of each physical flower obstacle (not inflated math bounds)
         for (StaticObstacleZone flower : FLOWERS) {
             double fx = Math.max(0.0, Math.max(flower.physMinX - x, x - flower.physMaxX));
             double fy = Math.max(0.0, Math.max(flower.physMinY - y, y - flower.physMaxY));
@@ -1958,6 +2095,9 @@ public class TrackingControl {
 
     private static final java.util.regex.Pattern POINT_PATTERN =
             java.util.regex.Pattern.compile("Point\\(x=([\\d.eE+-]+),\\s*y=([\\d.eE+-]+)");
+
+    private static final java.util.regex.Pattern CONTROL_POINTS_PATTERN =
+            java.util.regex.Pattern.compile("controlPoints=\\[(.*?)\\]");
 
     private static double[] parsePointCoords(Point p) {
         if (p == null) return null;
@@ -2114,5 +2254,68 @@ public class TrackingControl {
             }
         }
         return true;
+    }
+
+    private List<Path> extractWeaverPaths(String weaverDebug, double startHeadingRad, double endHeadingRad) {
+        List<Path> generatedPaths = new ArrayList<>();
+        if (weaverDebug == null || weaverDebug.isEmpty()) return generatedPaths;
+
+        java.util.regex.Matcher blockMatcher = CONTROL_POINTS_PATTERN.matcher(weaverDebug);
+        List<List<double[]>> segments = new ArrayList<>();
+        int totalUnits = 0;
+
+        while (blockMatcher.find()) {
+            String controlPointsStr = blockMatcher.group(1);
+            if (controlPointsStr == null) continue;
+            List<double[]> pts = new ArrayList<>();
+            java.util.regex.Matcher m = POINT_PATTERN.matcher(controlPointsStr);
+            while (m.find()) {
+                pts.add(new double[]{
+                        Double.parseDouble(Objects.requireNonNull(m.group(1))),
+                        Double.parseDouble(Objects.requireNonNull(m.group(2)))
+                });
+            }
+            if (pts.size() < 2) continue;
+            segments.add(pts);
+            totalUnits += ((pts.size() - 1) % 3 == 0 && pts.size() >= 4)
+                    ? (pts.size() - 1) / 3
+                    : (pts.size() - 1);
+        }
+
+        if (segments.isEmpty() || totalUnits == 0) return generatedPaths;
+
+        double delta = endHeadingRad - startHeadingRad;
+        int unitIdx = 0;
+
+        for (List<double[]> pts : segments) {
+            if ((pts.size() - 1) % 3 == 0 && pts.size() >= 4) {
+                int numCurves = (pts.size() - 1) / 3;
+                for (int i = 0; i < numCurves; i++) {
+                    int idx = i * 3;
+                    double h1 = startHeadingRad + delta * ((double) unitIdx / totalUnits);
+                    double h2 = startHeadingRad + delta * ((double) (unitIdx + 1) / totalUnits);
+                    generatedPaths.add(Paths.curve(
+                            new Pose(pts.get(idx)[0], pts.get(idx)[1], h1),
+                            new Pose(pts.get(idx + 1)[0], pts.get(idx + 1)[1]),
+                            new Pose(pts.get(idx + 2)[0], pts.get(idx + 2)[1]),
+                            new Pose(pts.get(idx + 3)[0], pts.get(idx + 3)[1], h2)
+                    ));
+                    unitIdx++;
+                }
+            } else {
+                for (int i = 0; i < pts.size() - 1; i++) {
+                    double h1 = startHeadingRad + delta * ((double) unitIdx / totalUnits);
+                    double h2 = startHeadingRad + delta * ((double) (unitIdx + 1) / totalUnits);
+                    Pose pA = new Pose(pts.get(i)[0], pts.get(i)[1], h1);
+                    Pose pB = new Pose(pts.get(i + 1)[0], pts.get(i + 1)[1], h2);
+                    if (Math.hypot(pB.x() - pA.x(), pB.y() - pA.y()) > 0.1) {
+                        generatedPaths.add(Paths.line(pA, pB));
+                    }
+                    unitIdx++;
+                }
+            }
+        }
+
+        return generatedPaths;
     }
 }
